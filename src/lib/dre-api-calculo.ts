@@ -1,4 +1,25 @@
 import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getCachedTodosMovimentosContaining, getDreMappings } from "@/lib/db";
+import { renovarTodosMovimentos } from "@/lib/refreshCache";
+import { periodosDoPainel } from "@/lib/painel-periodos";
+
+/** Cache all: mais velho que isto é buscado de novo no Sienge (~15 s, 146 MB) antes de calcular. */
+const VALIDADE_TODOS_MOVIMENTOS_MS = 24 * 60 * 60 * 1000;
+
+async function todosMovimentosAtuais(inicio: string, fim: string) {
+  const atual = await getCachedTodosMovimentosContaining(inicio, fim);
+  const idade = atual ? Date.now() - new Date(atual.cachedAt).getTime() : Infinity;
+  if (!(idade > VALIDADE_TODOS_MOVIMENTOS_MS)) return atual;
+  // Só renova se o ano pedido estiver no período que a renovação grava (o do Painel).
+  const painel = periodosDoPainel();
+  if (inicio < painel.inicio || fim > painel.fim) return atual;
+  try {
+    await renovarTodosMovimentos();
+    return (await getCachedTodosMovimentosContaining(inicio, fim)) ?? atual;
+  } catch (e) {
+    console.error("[dre-api] movimentos bancários (todos) não renovaram, uso o guardado:", e instanceof Error ? e.message : e);
+    return atual;
+  }
+}
 
 // DRE API — calcula DRE em runtime a partir das movimentações financeiras do
 // Sienge, sem depender do Excel.
@@ -17,9 +38,8 @@ import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMov
 // Conta sem mapeamento: de CP/CR aparece com dreCategory vazio (como antes);
 // de movimento avulso (transferência, aplicação, tarifa sem conta no DRE) fica
 // de fora.
-// Tirado de src/app/api/dre-api/route.ts em 03/12/2026 (mesma regra, sem
-// mudar número) para a comparação com o relatório (dre-comparacao.ts) usar o
-// mesmo cálculo, por empresa.
+// Tirado de src/app/api/dre-api/route.ts em 03/12/2026 para a comparação com
+// o relatório (dre-comparacao.ts) usar o mesmo cálculo, por empresa.
 //
 // Agrupa por financialCategoryId (paymentsCategories[].financialCategoryId)
 // e usa a tabela dre_mappings (financialPlanId → dreCategory) pra obter a
@@ -227,7 +247,7 @@ export async function calcularDreApi(opts: OpcoesDreApi): Promise<LinhaDreApi[]>
   const endDate = `${year}-12-31`;
 
   const [todosMovimentos, mappingsByCategory] = await Promise.all([
-    getCachedTodosMovimentosContaining(startDate, endDate),
+    todosMovimentosAtuais(startDate, endDate),
     getDreMappings(companyMode),
   ]);
 

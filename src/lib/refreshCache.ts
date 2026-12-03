@@ -262,26 +262,42 @@ export async function refreshFinanceiroCache(): Promise<Record<string, number | 
 //    primeiro a abrir depois da rotina não esperar ~30 s (Edielson, 09/11/2026).
 let depoisDaRotina: Promise<void> | null = null;
 
+// Movimentos bancários TODOS (chave all:) buscados de novo no Sienge, uma busca
+// por vez (quem chegar durante a busca espera a mesma). Usada pela rotina e
+// pelo DRE pela API quando o cache passou de 24 h (03/12/2026: em produção o
+// all: estava parado em 03/10/2026). Lança erro se o Sienge falhar.
+let renovandoTodos: Promise<number> | null = null;
+
+export function renovarTodosMovimentos(): Promise<number> {
+  if (renovandoTodos) return renovandoTodos;
+  renovandoTodos = (async () => {
+    const { inicio, fim } = periodosDoPainel();
+    const url = new URL(`${process.env.SIENGE_BULK_API_URL!}/bank-movement`);
+    url.searchParams.set("startDate", inicio);
+    url.searchParams.set("endDate", fim);
+    url.searchParams.set("selectionType", "M");
+    const resp = await siengeBulkGet(url.toString(), autenticacaoSienge());
+    if (resp.status === 404) {
+      await cacheBankMovements(`all:${inicio}`, `all:${fim}`, { data: [] });
+      return 0;
+    }
+    if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+    const dados = await resp.json();
+    await cacheBankMovements(`all:${inicio}`, `all:${fim}`, dados);
+    return (dados?.data || []).length as number;
+  })().finally(() => {
+    renovandoTodos = null;
+  });
+  return renovandoTodos;
+}
+
 export function prepararPainelDepoisDaRotina(motivo: string): Promise<void> {
   if (depoisDaRotina) return depoisDaRotina.then(() => prepararCachePainel(motivo));
   depoisDaRotina = (async () => {
     const t0 = Date.now();
-    const { inicio, fim } = periodosDoPainel();
     try {
-      const url = new URL(`${process.env.SIENGE_BULK_API_URL!}/bank-movement`);
-      url.searchParams.set("startDate", inicio);
-      url.searchParams.set("endDate", fim);
-      url.searchParams.set("selectionType", "M");
-      const resp = await siengeBulkGet(url.toString(), autenticacaoSienge());
-      if (resp.status === 404) {
-        await cacheBankMovements(`all:${inicio}`, `all:${fim}`, { data: [] });
-      } else if (!resp.ok) {
-        throw new Error(`${resp.status} ${resp.statusText}`);
-      } else {
-        const dados = await resp.json();
-        await cacheBankMovements(`all:${inicio}`, `all:${fim}`, dados);
-        console.log(`[rotina] movimentos bancários (todos): ${(dados?.data || []).length} em ${Math.round((Date.now() - t0) / 1000)} s`);
-      }
+      const n = await renovarTodosMovimentos();
+      console.log(`[rotina] movimentos bancários (todos): ${n} em ${Math.round((Date.now() - t0) / 1000)} s`);
     } catch (e) {
       console.error("[rotina] movimentos bancários (todos) falhou:", e instanceof Error ? e.message : e);
     }
