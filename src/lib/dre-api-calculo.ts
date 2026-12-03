@@ -1,24 +1,30 @@
-import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getCachedTodosMovimentosContaining, getDreMappings } from "@/lib/db";
+import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getCachedTodosMovimentosContaining, getCachedTodosMovimentosData, getDreMappings } from "@/lib/db";
 import { renovarTodosMovimentos } from "@/lib/refreshCache";
 import { periodosDoPainel } from "@/lib/painel-periodos";
 
 /** Cache all: mais velho que isto é buscado de novo no Sienge (~15 s, 146 MB) antes de calcular. */
 const VALIDADE_TODOS_MOVIMENTOS_MS = 24 * 60 * 60 * 1000;
 
+// Depois de uma falha do Sienge, espera antes de tentar de novo (cada tentativa são 146 MB).
+const ESPERA_DEPOIS_DE_FALHA_MS = 5 * 60 * 1000;
+const estadoRenovacao = globalThis as unknown as { __dreTodosFalhouEm?: number };
+
 async function todosMovimentosAtuais(inicio: string, fim: string) {
-  const atual = await getCachedTodosMovimentosContaining(inicio, fim);
-  const idade = atual ? Date.now() - new Date(atual.cachedAt).getTime() : Infinity;
-  if (!(idade > VALIDADE_TODOS_MOVIMENTOS_MS)) return atual;
-  // Só renova se o ano pedido estiver no período que a renovação grava (o do Painel).
+  // Olha só a data antes; os dados são lidos uma vez, no fim.
+  const data = await getCachedTodosMovimentosData(inicio, fim);
+  const idade = data ? Date.now() - data.getTime() : Infinity;
   const painel = periodosDoPainel();
-  if (inicio < painel.inicio || fim > painel.fim) return atual;
-  try {
-    await renovarTodosMovimentos();
-    return (await getCachedTodosMovimentosContaining(inicio, fim)) ?? atual;
-  } catch (e) {
-    console.error("[dre-api] movimentos bancários (todos) não renovaram, uso o guardado:", e instanceof Error ? e.message : e);
-    return atual;
+  const noPeriodo = inicio >= painel.inicio && fim <= painel.fim;
+  const falhouHaPouco = Date.now() - (estadoRenovacao.__dreTodosFalhouEm || 0) < ESPERA_DEPOIS_DE_FALHA_MS;
+  if (idade > VALIDADE_TODOS_MOVIMENTOS_MS && noPeriodo && !falhouHaPouco) {
+    try {
+      await renovarTodosMovimentos();
+    } catch (e) {
+      estadoRenovacao.__dreTodosFalhouEm = Date.now();
+      console.error("[dre-api] movimentos bancários (todos) não renovaram, uso o guardado:", e instanceof Error ? e.message : e);
+    }
   }
+  return getCachedTodosMovimentosContaining(inicio, fim);
 }
 
 // DRE API — calcula DRE em runtime a partir das movimentações financeiras do
