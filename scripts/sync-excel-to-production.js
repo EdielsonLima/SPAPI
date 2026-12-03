@@ -3,11 +3,15 @@
  * Reads the local Excel file (updated daily by automation),
  * parses all years, and sends per-company data to the production API.
  *
- * Usage:  node scripts/sync-excel-to-production.js
- * Scheduled via Windows Task Scheduler to run daily.
+ * Usage:  node scripts/sync-excel-to-production.js [--local] [--ano=2026]
+ * Agendado no Windows (tarefa "DRE Excel Sync", 08:00) por
+ * scripts/dre-sync-oculto.vbs, que roda sem janela e devolve o código de
+ * saída ao agendador (o conhost --headless de antes sempre devolvia 0).
+ * Sai com código 1 em qualquer falha.
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 // Cada Excel é autoritativo para o SEU escopo de empresas. Ambos os arquivos
@@ -16,21 +20,51 @@ const path = require("path");
 // Holding. Por isso filtramos por empresa em cada um — senão o segundo a
 // sincronizar sobrescreve o primeiro (bug 2026-07-07: Holding zerava o SP).
 const isHoldingCompany = (name) => /HOLDING|ADMINISTRADORA/i.test(name || "");
+// Pasta do OneDrive da DT sem usuário fixo (03/12/2026): o PC novo é do
+// usuário "Desktop" e o caminho antigo (C:/Users/Usuario/...) deixou o sync
+// parado desde set/2026. Ordem: DRE_EXCEL_ONEDRIVE (manual) > OneDriveCommercial
+// > OneDrive > <perfil>/OneDrive - DTCONSULTORIAS.
+function pastaOneDrive() {
+  const candidatas = [
+    process.env.DRE_EXCEL_ONEDRIVE,
+    process.env.OneDriveCommercial,
+    process.env.OneDrive,
+    path.join(os.homedir(), "OneDrive - DTCONSULTORIAS"),
+  ].filter(Boolean);
+  const comDre = candidatas.find((p) => fs.existsSync(path.join(p, "SILVA PACKER", "DRE")));
+  return comDre || candidatas[0];
+}
+const ONEDRIVE = pastaOneDrive();
 const EXCEL_PATHS = [
   {
     label: "Silva Packer",
-    path: "C:/Users/Usuario/OneDrive - DTCONSULTORIAS/SILVA PACKER/DRE/SP/DEMOSTRATIVO RESULTADO COMPLETO.xlsx",
+    path: path.join(ONEDRIVE, "SILVA PACKER", "DRE", "SP", "DEMOSTRATIVO RESULTADO COMPLETO.xlsx"),
     keep: (name) => !isHoldingCompany(name), // só operacionais
   },
   {
     label: "Holding",
-    path: "C:/Users/Usuario/OneDrive - DTCONSULTORIAS/SILVA PACKER/DRE/HOLDING/DEMOSTRATIVO RESULTADO HOLDING.xlsx",
+    path: path.join(ONEDRIVE, "SILVA PACKER", "DRE", "HOLDING", "DEMOSTRATIVO RESULTADO HOLDING.xlsx"),
     keep: (name) => isHoldingCompany(name), // só a Holding
   },
 ];
 
-const PROD_URL = "https://spapi-production.up.railway.app";
+// Produção no EasyPanel desde a saída do Railway (o endereço antigo dá 404).
+const PROD_URL = process.env.DRE_SYNC_URL || "https://silva-packer-spapi.qtnzls.easypanel.host";
 const LOCAL_URL = "http://localhost:3000";
+
+// Chave do POST /api/dre-supplementary (cabeçalho x-dre-sync-key). Mesmo valor
+// da variável DRE_SYNC_KEY do serviço spapi no EasyPanel. Fica na variável de
+// ambiente ou no arquivo .env.dre-sync.local da raiz do repo (fora do git).
+function lerChave() {
+  if (process.env.DRE_SYNC_KEY) return process.env.DRE_SYNC_KEY.trim();
+  const arq = path.join(__dirname, "..", ".env.dre-sync.local");
+  if (!fs.existsSync(arq)) return "";
+  for (const linha of fs.readFileSync(arq, "utf8").split(/\r?\n/)) {
+    const m = linha.match(/^\s*DRE_SYNC_KEY\s*=\s*(.+?)\s*$/);
+    if (m) return m[1].replace(/^["']|["']$/g, "");
+  }
+  return "";
+}
 
 const DATA_COLS = [6, 8, 9, 11, 12, 14, 15, 16, 17];
 
@@ -133,7 +167,7 @@ function parseExcel(year, excelPath) {
   return companyAccounts;
 }
 
-async function syncYear(year, targetUrl, excelPath, keep) {
+async function syncYear(year, targetUrl, excelPath, keep, chave) {
   let accounts = parseExcel(year, excelPath);
   if (keep) accounts = accounts.filter((a) => keep(a.companyName));
   if (accounts.length === 0) {
@@ -143,19 +177,31 @@ async function syncYear(year, targetUrl, excelPath, keep) {
 
   const resp = await fetch(`${targetUrl}/api/dre-supplementary`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-dre-sync-key": chave },
     body: JSON.stringify({ year, accounts }),
   });
 
   if (!resp.ok) {
     const text = await resp.text();
-    log(`  ${year}: ERROR ${resp.status} - ${text}`);
-    return 0;
+    // Falha de um ano derruba o sync inteiro (saída != 0): antes o erro só
+    // ia para o log e a tarefa do Windows aparecia como sucesso.
+    throw new Error(`${year}: HTTP ${resp.status} - ${text.slice(0, 300)}`);
   }
 
   const result = await resp.json();
   log(`  ${year}: ${result.message}`);
   return accounts.length;
+}
+
+// Grava o resultado (ok ou erro) em last-excel-sync.json na raiz do repo,
+// para conferir a última rodada sem abrir o agendador.
+function gravarStatus(info) {
+  const arq = path.join(__dirname, "..", "last-excel-sync.json");
+  try {
+    fs.writeFileSync(arq, JSON.stringify({ quando: new Date().toISOString(), ...info }, null, 2));
+  } catch (e) {
+    log(`WARN: não gravou ${arq}: ${e.message}`);
+  }
 }
 
 async function main() {
@@ -165,27 +211,35 @@ async function main() {
   const isLocal = process.argv.includes("--local");
   const targetUrl = isLocal ? LOCAL_URL : PROD_URL;
   log(`Target: ${targetUrl}`);
+  log(`OneDrive: ${ONEDRIVE}`);
 
-  // Check target is reachable
+  const chave = lerChave();
+  if (!chave) throw new Error("DRE_SYNC_KEY não definida (variável de ambiente ou .env.dre-sync.local)");
+
+  // Check target is reachable (/api/health não pede login)
   try {
-    const check = await fetch(`${targetUrl}/api/dre-supplementary?year=2025`);
+    const check = await fetch(`${targetUrl}/api/health`);
     if (!check.ok) throw new Error(`HTTP ${check.status}`);
     log("Target is reachable");
   } catch (e) {
-    log(`ERROR: Cannot reach ${targetUrl} - ${e.message}`);
-    process.exit(1);
+    throw new Error(`Cannot reach ${targetUrl} - ${e.message}`);
   }
 
+  // --ano=2026 envia só esse ano; sem ele, 2020 até o ano corrente.
+  const anoArg = process.argv.find((a) => a.startsWith("--ano="));
   const currentYear = new Date().getFullYear();
   const years = [];
-  for (let y = 2020; y <= currentYear; y++) years.push(String(y));
+  if (anoArg) years.push(anoArg.slice(6));
+  else for (let y = 2020; y <= currentYear; y++) years.push(String(y));
 
   let grandTotal = 0;
   const excelStats = [];
+  const faltando = [];
 
   for (const { label, path: excelPath, keep } of EXCEL_PATHS) {
     if (!fs.existsSync(excelPath)) {
-      log(`WARN: Excel "${label}" not found: ${excelPath} — skipping`);
+      log(`ERROR: Excel "${label}" not found: ${excelPath}`);
+      faltando.push(excelPath);
       continue;
     }
 
@@ -194,28 +248,23 @@ async function main() {
 
     let subtotal = 0;
     for (const year of years) {
-      subtotal += await syncYear(year, targetUrl, excelPath, keep);
+      subtotal += await syncYear(year, targetUrl, excelPath, keep, chave);
     }
     log(`  ${label}: ${subtotal} records`);
     grandTotal += subtotal;
     excelStats.push({ label, modified: stat.mtime.toISOString(), records: subtotal });
   }
 
-  log(`=== Sync Complete: ${grandTotal} total records across ${years.length} years ===`);
+  if (faltando.length) throw new Error(`Excel não encontrado: ${faltando.join(" | ")}`);
 
-  // Write last sync timestamp for monitoring
-  const logDir = path.join(__dirname, "..");
-  const logFile = path.join(logDir, "last-excel-sync.json");
-  fs.writeFileSync(logFile, JSON.stringify({
-    lastSync: new Date().toISOString(),
-    target: targetUrl,
-    totalRecords: grandTotal,
-    years,
-    sources: excelStats,
-  }, null, 2));
+  log(`=== Sync Complete: ${grandTotal} total records across ${years.length} years ===`);
+  gravarStatus({ ok: true, target: targetUrl, totalRecords: grandTotal, years, sources: excelStats });
 }
 
 main().catch((e) => {
   log(`FATAL ERROR: ${e.message}`);
-  process.exit(1);
+  gravarStatus({ ok: false, erro: e.message });
+  // exitCode em vez de process.exit(1): no Windows, sair com o fetch ainda
+  // fechando a conexão derrubava o node numa assertion do libuv (código 127).
+  process.exitCode = 1;
 });

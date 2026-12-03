@@ -1739,6 +1739,29 @@ Os valores da DRE foram validados contra o Power BI e batem 100%.
 
 ## Autenticação
 
+- **Toda /api exige login desde 03/12/2026.** `src/middleware.ts` cobre `/api/:path*`: sem
+  token do NextAuth responde 401 em JSON (as telas seguem redirecionando para /login). Até
+  então o middleware só cobria as telas, e 13 rotas sem checagem própria respondiam a
+  qualquer um: `dre-supplementary` (GET e **POST: qualquer um sobrescrevia o DRE**),
+  `dre-excel-validation`, `sync-excel-dre`, `tabela-precos` (+ `historico`, `reajuste`),
+  `tabela-comercial`, `condicoes-pagamento`, `situacao-unidades`, `unidades-painel`, além de
+  `health`, `mcp` e `cron/*`. As exceções ficam em `src/lib/api-publica.ts`, cada uma com o
+  motivo (trava `api-publica.test.ts`): `/api/auth/*` (login), `/api/health`, `/api/mcp`
+  (token `MCP_API_TOKEN` na rota), `/api/cron/*` (`CRON_SECRET` na rota) e o **POST de
+  `/api/dre-supplementary` com o cabeçalho `x-dre-sync-key`**, que a rota compara com a
+  variável `DRE_SYNC_KEY` (sem a variável, ninguém grava; nem com sessão). Rota nova que
+  precise ficar fora do login entra em `api-publica.ts` com o motivo.
+- **DRE do Excel (`dataSource: 'excel'`) chega pelo PC do Edielson:** às 06:00 o
+  `db-downloader-main` baixa os dois Excel do Sienge para o OneDrive; às 08:00 a tarefa do
+  Windows "DRE Excel Sync" roda `scripts/dre-sync-oculto.vbs` → `scripts/sync-excel-to-production.js`,
+  que manda 2020 até o ano corrente para `POST /api/dre-supplementary` de produção (EasyPanel)
+  com a chave do arquivo `.env.dre-sync.local` (fora do git; mesmo valor de `DRE_SYNC_KEY` no
+  serviço `spapi`). Pasta do OneDrive pela variável `OneDriveCommercial`/`OneDrive` (sem usuário
+  fixo). Sai com código 1 em qualquer falha, e o `.vbs` repassa o código ao agendador (o
+  `conhost --headless` de antes devolvia sempre 0). Log em `logs/dre-sync.log`, última rodada
+  em `last-excel-sync.json`. Parado de set/2026 a 03/12/2026 (caminho `C:\DTSIENGE` e usuário
+  `Usuario` do PC velho, URL do Railway): só tinha jan–set/2026. Opções: `--ano=2026`,
+  `--local`, `DRE_SYNC_URL`.
 - Administrador (09/11/2026): `session.user.admin` = login "Administrador" ou bilhete do
   Portal com `role: "admin"`. Ver "Resumo › Estoque por unidade".
 - NextAuth com dois providers: Google OAuth + Credentials

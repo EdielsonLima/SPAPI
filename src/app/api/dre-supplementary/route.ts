@@ -1,5 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "crypto";
 import { getDreExcelData, saveDreExcelData } from "@/lib/db";
+import { CABECALHO_CHAVE_DRE } from "@/lib/api-publica";
+
+/** A chave do cabeçalho confere com DRE_SYNC_KEY (sem variável, ninguém grava). */
+function chaveDreValida(request: NextRequest): boolean {
+  const esperada = process.env.DRE_SYNC_KEY || "";
+  const recebida = request.headers.get(CABECALHO_CHAVE_DRE) || "";
+  if (!esperada || !recebida) return false;
+  const a = Buffer.from(esperada);
+  const b = Buffer.from(recebida);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 // GET: Fetch DRE data from Excel cache, optionally filtered by companies and months
 // Supports ?monthly=true to return per-month breakdown for DRE Completa view
@@ -47,8 +59,13 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST: Accept per-company accounts data and save to database
+// POST: Accept per-company accounts data and save to database.
+// Só o script do PC grava, com a chave DRE_SYNC_KEY no cabeçalho
+// x-dre-sync-key (03/12/2026: antes qualquer um sem login sobrescrevia o DRE).
 export async function POST(request: NextRequest) {
+  if (!chaveDreValida(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await request.json();
     const { year, accounts } = body;

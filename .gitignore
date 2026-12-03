@@ -53,3 +53,6 @@ switch-company.sh
 
 # Gerado pelo sync do DRE (muda a cada execução) — não versionar
 last-excel-sync.json
+
+# sync do DRE pelo PC (scripts/sync-excel-to-production.js)
+/logs/
