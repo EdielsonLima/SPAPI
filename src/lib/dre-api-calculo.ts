@@ -1,7 +1,22 @@
-import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getDreMappings } from "@/lib/db";
+import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getCachedTodosMovimentosContaining, getDreMappings } from "@/lib/db";
 
 // DRE API — calcula DRE em runtime a partir das movimentações financeiras do
-// Sienge (outcome/income/bank-movements), sem depender do Excel.
+// Sienge, sem depender do Excel.
+//
+// FONTE (03/12/2026, Edielson: "seguir o relatório"): a soma dos MOVIMENTOS
+// BANCÁRIOS com conta financeira (cache `all:`), cada um com o sinal do
+// Sienge (E +, S −, valor como vem, estorno negativo anula). É o que o
+// relatório "Demonstrativo de Resultado" do Sienge soma: a baixa de um título
+// gera um movimento por conta — o custo pelo BRUTO, a retenção de imposto em
+// "(-) Retenção de ISS/INSS/…" (+), o acréscimo recebido em 10515, o desconto
+// em 10106/1070304, a multa paga em 2090105 — e o resgate de aplicação entra
+// em 1070301. Conferido em 2026 (jan–nov) contra o relatório: SP 4.116 de
+// 4.117 células, Holding 281 de 285 (as 4 = baixas de nov lançadas depois da
+// planilha). Antes somava o LÍQUIDO da baixa (outcome/income netAmount) e só
+// 69% das células batiam. Sem o cache `all:` vale a regra antiga (abaixo).
+// Conta sem mapeamento: de CP/CR aparece com dreCategory vazio (como antes);
+// de movimento avulso (transferência, aplicação, tarifa sem conta no DRE) fica
+// de fora.
 // Tirado de src/app/api/dre-api/route.ts em 03/12/2026 (mesma regra, sem
 // mudar número) para a comparação com o relatório (dre-comparacao.ts) usar o
 // mesmo cálculo, por empresa.
@@ -93,6 +108,7 @@ type SiengeBankMovementItem = {
   bankMovementOperationType?: string;
   documentIdentificationName?: string | null;
   billId?: number | null;
+  bankMovementOriginId?: string; // CP, CR, BC, RV…
   financialCategories?: SiengePaymentsCategory[];
 };
 
@@ -210,10 +226,8 @@ export async function calcularDreApi(opts: OpcoesDreApi): Promise<LinhaDreApi[]>
   const startDate = `${year}-01-01`;
   const endDate = `${year}-12-31`;
 
-  const [outcomeCache, incomeCache, bmCache, mappingsByCategory] = await Promise.all([
-    getCachedOutcomeContaining(startDate, endDate),
-    getCachedIncomeContaining(startDate, endDate),
-    getCachedBankMovementsContaining(startDate, endDate),
+  const [todosMovimentos, mappingsByCategory] = await Promise.all([
+    getCachedTodosMovimentosContaining(startDate, endDate),
     getDreMappings(companyMode),
   ]);
 
@@ -232,6 +246,48 @@ export async function calcularDreApi(opts: OpcoesDreApi): Promise<LinhaDreApi[]>
   const mapeadas = new Set(Object.keys(fpToDre));
 
   const acc = new Map<string, LinhaDreApi>();
+
+  const todos = readArray<SiengeBankMovementItem>(todosMovimentos?.data);
+  if (todos.length > 0) {
+    for (const bm of todos) {
+      const empresa = bm.companyName || "";
+      if (companiesFilter && !companiesFilter.has(empresa.toUpperCase())) continue;
+      if (excludeCompanies.has(empresa.toUpperCase())) continue;
+      const data = bm.bankMovementDate;
+      if (!data || data.substring(0, 4) !== year) continue;
+      const mm = data.substring(5, 7);
+      if (monthsFilter && !monthsFilter.has(mm)) continue;
+      const direcao = bm.bankMovementOperationType === "E" ? 1 : bm.bankMovementOperationType === "S" ? -1 : 0;
+      const valor = Number(bm.bankMovementAmount) || 0;
+      if (!direcao || !valor) continue;
+      const doTitulo = bm.bankMovementOriginId === "CP" || bm.bankMovementOriginId === "CR";
+      for (const cat of bm.financialCategories || []) {
+        const fcId = String(cat.financialCategoryId || "").trim();
+        if (!fcId) continue;
+        const dreCat = fpToDre[fcId] || "";
+        if (!dreCat && (!doTitulo || IGNORED_FINANCIAL_CATEGORIES.has(fcId))) continue;
+        const rate = typeof cat.financialCategoryRate === "number" && cat.financialCategoryRate > 0 ? cat.financialCategoryRate / 100 : 1;
+        const v = direcao * valor * rate;
+        if (v === 0) continue;
+        const chave = `${empresa}\u0000${fcId}\u0000${mm}`;
+        let linha = acc.get(chave);
+        if (!linha) {
+          linha = { companyName: empresa, financialPlanId: fcId, name: fpNames[fcId] || cat.financialCategoryName || `Conta ${fcId}`, dreCategory: dreCat, month: mm, amount: 0, caixa: 0 };
+          acc.set(chave, linha);
+        }
+        linha.amount += v;
+        linha.caixa += v;
+      }
+    }
+    return Array.from(acc.values());
+  }
+
+  // Regra antiga (sem o cache `all:`): líquido das baixas + avulsos.
+  const [outcomeCache, incomeCache, bmCache] = await Promise.all([
+    getCachedOutcomeContaining(startDate, endDate),
+    getCachedIncomeContaining(startDate, endDate),
+    getCachedBankMovementsContaining(startDate, endDate),
+  ]);
 
   // direcao: +1 entrada de caixa, −1 saída
   const addToAcc = (companyName: string, cat: SiengePaymentsCategory, amount: number, dateStr: string | undefined, direcao: 1 | -1) => {

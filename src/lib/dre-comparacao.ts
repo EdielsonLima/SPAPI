@@ -59,6 +59,8 @@ export type ResultadoComparacao = {
   tolerancia: number;
   meses: string[];
   celulas: { total: number; iguais: number; diferentes: number };
+  /** Só as células de contas que entram no DRE (com linha no relatório ou no mapeamento da API). */
+  celulasNoDre: { total: number; iguais: number; diferentes: number };
   diferentes: Celula[];
   dePara: ContaDePara[];
   linhas: LinhaDre[];
@@ -125,6 +127,7 @@ export function compararLinhas(
 
   const diferentes: Celula[] = [];
   let iguais = 0;
+  const noDre = { total: 0, iguais: 0, diferentes: 0 };
   const porConta = new Map<string, { relatorio: number; api: number; meses: Set<string> }>();
   const mesesVistos = new Set<string>();
   for (const c of Array.from(celulas.values())) {
@@ -134,6 +137,8 @@ export function compararLinhas(
     pc.relatorio += c.relatorio;
     pc.api += c.api;
     const dif = c.api - c.relatorio;
+    const entraNoDre = !!(linhaRel.get(c.conta) || linhaApi.get(c.conta));
+    if (entraNoDre) { noDre.total++; if (Math.abs(dif) <= tolerancia) noDre.iguais++; else noDre.diferentes++; }
     if (Math.abs(dif) <= tolerancia) iguais++;
     else {
       pc.meses.add(c.mes);
@@ -183,6 +188,7 @@ export function compararLinhas(
     tolerancia,
     meses: Array.from(mesesVistos).sort(),
     celulas: { total: iguais + diferentes.length, iguais, diferentes: diferentes.length },
+    celulasNoDre: noDre,
     diferentes,
     dePara,
     linhas: listaLinhas,

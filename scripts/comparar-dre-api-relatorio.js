@@ -103,7 +103,7 @@ function markdown(resultados) {
     const titulo = r.escopo === "holding" ? "Holding" : "Silva Packer (sem a Holding)";
     out.push(`## ${titulo}`);
     out.push("");
-    out.push(`Meses com dado: ${r.meses.join(", ") || "—"}. Células: ${r.celulas.total} · iguais ${r.celulas.iguais} · diferentes ${r.celulas.diferentes}.`);
+    out.push(`Meses com dado: ${r.meses.join(", ") || "—"}. Células das contas do DRE: ${r.celulasNoDre.total} · iguais ${r.celulasNoDre.iguais} · diferentes ${r.celulasNoDre.diferentes}. Todas as células (inclui contas que não entram no DRE de nenhum lado): ${r.celulas.total} · iguais ${r.celulas.iguais} · diferentes ${r.celulas.diferentes}.`);
     if (r.empresasSoRelatorio.length) out.push(`Empresas só no relatório: ${r.empresasSoRelatorio.join("; ")}.`);
     if (r.empresasSoApi.length) out.push(`Empresas só na API: ${r.empresasSoApi.join("; ")}.`);
     out.push("");
@@ -163,7 +163,8 @@ async function main() {
   for (const e of escopos) {
     const r = await comparar(e === "holding" ? "holding" : "sp", token);
     resultados.push(r);
-    console.log(`${r.escopo}: ${r.celulas.total} células, ${r.celulas.iguais} iguais, ${r.celulas.diferentes} diferentes (meses ${r.meses.join(",")})`);
+    const ln = r.linhas.filter((l) => l.linha !== "(sem mapeamento)");
+    console.log(`${r.escopo}: contas do DRE ${r.celulasNoDre.total} células, ${r.celulasNoDre.iguais} iguais, ${r.celulasNoDre.diferentes} diferentes · linha×mês ${ln.filter((l) => Math.abs(l.diferenca) <= tolerancia).length} de ${ln.length} iguais · todas as células ${r.celulas.iguais}/${r.celulas.total} (meses ${r.meses.join(",")})`);
   }
   if (saidaJson) fs.writeFileSync(path.resolve(saidaJson), JSON.stringify(resultados));
   const md = markdown(resultados);

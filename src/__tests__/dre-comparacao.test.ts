@@ -39,6 +39,16 @@ assert.equal(chaveEmpresa("Edifício  135 jardins"), "EDIFICIO 135 JARDINS");
   assert.equal(cf.api, 70);
   assert.equal(cf.relatorio, 0);
   assert.ok(r.linhas.some((l) => l.linha === "(sem mapeamento)" && l.api === 30));
+  // As 5 contas têm linha em pelo menos um lado (relatório ou mapeamento), então todas entram no DRE.
+  assert.equal(r.celulasNoDre.total, 5);
+}
+
+// 3b. Conta sem linha em nenhum dos lados (aluguel na SP) não conta em celulasNoDre.
+{
+  const r = compararLinhas([rel("A", "1", "10", 10)], [api("A", "1", "10", 10), api("A", "9", "10", 99, "")]);
+  assert.equal(r.celulas.total, 2);
+  assert.equal(r.celulas.diferentes, 1);
+  assert.deepEqual(r.celulasNoDre, { total: 1, iguais: 1, diferentes: 0 });
 }
 
 // 4. Filtro de meses e empresas de um lado só.

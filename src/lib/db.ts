@@ -364,6 +364,17 @@ export async function getCachedIncomeContaining(startDate: string, endDate: stri
   return result.rows.length > 0 ? { data: result.rows[0].data, cachedAt: result.rows[0].cached_at } : null;
 }
 
+/** Só o cache `all:%` (todos os movimentos, inclusive os das baixas de CP e CR). É a fonte do DRE pela API desde 03/12/2026. */
+export async function getCachedTodosMovimentosContaining(startDate: string, endDate: string): Promise<{ data: unknown; cachedAt: string } | null> {
+  const all = await pool.query(
+    `SELECT data, cached_at FROM cached_bank_movements
+     WHERE start_date <= $1 AND end_date >= $2 AND start_date LIKE 'all:%'
+     ORDER BY cached_at DESC LIMIT 1`,
+    [`all:${startDate}`, `all:${endDate}`]
+  );
+  return all.rows.length > 0 ? { data: all.rows[0].data, cachedAt: all.rows[0].cached_at } : null;
+}
+
 export async function getCachedBankMovementsContaining(startDate: string, endDate: string): Promise<{ data: unknown; cachedAt: string } | null> {
   // Prefere cache de DETACHED (avulsos, sem billId) — pra evitar duplicacao
   // com outcome.payments[]. O cache 'all:%' inclui BMs vinculados a bills
