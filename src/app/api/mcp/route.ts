@@ -16,6 +16,7 @@ import {
   listarEmpresas,
 } from "@/lib/financeiroActions";
 import { refreshFinanceiroCache, prepararPainelDepoisDaRotina } from "@/lib/refreshCache";
+import { compararDre } from "@/lib/dre-comparacao-servidor";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -67,6 +68,24 @@ const TOOLS = [
     description:
       "Saldos bancarios por empresa e conta no dia mais recente disponivel no cache (cached_daily_balances). Por padrao espelha o filtro de contas do Painel (oculta XP/Bradesco/Aplicacao/CEF da Silva Packer e XP/CEF da Sul Brasil — total bate com a tela). Params: 'empresa' (filtra por nome), 'todasContas' (true = inclui TODAS as contas DimBanco, sem o filtro do Painel).",
     inputSchema: { type: "object", properties: { empresa: { type: "string" }, todasContas: { type: "boolean" } } },
+  },
+  {
+    name: "dre_comparar_api_relatorio",
+    fn: async (a: { ano?: string; escopo?: string; meses?: string[] | string; tolerancia?: number; limite?: number }) => {
+      const meses = a.meses === undefined || a.meses === null || a.meses === "" ? undefined
+        : (Array.isArray(a.meses) ? a.meses : String(a.meses).split(",")).map((m) => String(m).trim().padStart(2, "0"));
+      const r = await compararDre({
+        ano: a.ano || String(new Date().getFullYear()),
+        escopo: a.escopo === "holding" ? "holding" : "sp",
+        meses,
+        tolerancia: typeof a.tolerancia === "number" ? a.tolerancia : 1,
+      });
+      const limite = typeof a.limite === "number" ? a.limite : 200;
+      return { ...r, diferentes: r.diferentes.slice(0, limite), diferentesMostradas: Math.min(limite, r.diferentes.length) };
+    },
+    description:
+      "Compara o DRE do RELATORIO (Excel do Sienge, fonte padrao do painel) com o DRE calculado pela API (movimentos do Sienge), por empresa x conta x mes. Params: 'ano' (default ano atual), 'escopo' ('sp' = todas menos a Holding, default; 'holding'), 'meses' (array ou CSV '01'..'12'), 'tolerancia' (R$ por celula, default 1), 'limite' (celulas diferentes listadas, default 200). Devolve contagem de celulas iguais/diferentes, as maiores diferencas, o de-para conta -> linha do DRE no relatorio e na API (mapeamento), e o total por linha do DRE e mes. Sinal da API = caixa (entrada +, saida -).",
+    inputSchema: { type: "object", properties: { ano: { type: "string" }, escopo: { type: "string", enum: ["sp", "holding"] }, meses: { type: "array", items: { type: "string" } }, tolerancia: { type: "number" }, limite: { type: "integer" } } },
   },
   {
     name: "dre_resumo",
