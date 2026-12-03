@@ -1762,6 +1762,21 @@ Os valores da DRE foram validados contra o Power BI e batem 100%.
   em `last-excel-sync.json`. Parado de set/2026 a 03/12/2026 (caminho `C:\DTSIENGE` e usuário
   `Usuario` do PC velho, URL do Railway): só tinha jan–set/2026. Opções: `--ano=2026`,
   `--local`, `DRE_SYNC_URL`.
+- **DRE (API) em paralelo, só para o Edielson (03/12/2026: "pode, mas só para mim [...] o
+  Carlos Humberto não precisa ver essa versão da API").** A aba "DRE (API)" do Painel e
+  `/api/dre-api/*` só abrem para os e-mails de `DRE_API_EMAILS` (vírgula; sem a variável,
+  ninguém; `podeVerDreApi` em `src/lib/dre-api-acesso.ts`, trava `dre-api-acesso.test.ts`;
+  `/api/dre-api/acesso` diz à tela se mostra o botão). A regra da API segue o relatório do
+  Sienge: soma os movimentos bancários com conta do cache `all:` (bruto, retenções,
+  acréscimos, descontos, resgate; sinal E/S; `financialCategoryRate`), por empresa × conta ×
+  mês do movimento (`dre-api-calculo.ts`); o cache `all:` se renova sozinho com mais de 24 h.
+  Em 03/12: SP 4.116/4.116 células iguais ao relatório; Holding 281/285 (nov, baixas de
+  aluguel ainda fora da planilha). **Comparação diária:** depois do sync das 08:00,
+  `sync-excel-to-production.js` roda `resumoDiario` de `scripts/comparar-dre-api-relatorio.js`
+  e manda no DT JARVIS (gateway de `C:/whatsintegrado/.env.local`), com os dias seguidos a
+  100% em `logs/dre-comparacao-historico.json`; `--sem-comparacao` pula. Só à mão:
+  `node scripts/comparar-dre-api-relatorio.js --jarvis --sem-enviar`. A fonte padrão continua
+  `excel`; trocar e aposentar o sync é decisão do Edielson (meta: 10 dias úteis a 100%).
 - Administrador (09/11/2026): `session.user.admin` = login "Administrador" ou bilhete do
   Portal com `role: "admin"`. Ver "Resumo › Estoque por unidade".
 - NextAuth com dois providers: Google OAuth + Credentials
