@@ -261,7 +261,10 @@ async function main() {
   gravarStatus({ ok: true, target: targetUrl, totalRecords: grandTotal, years, sources: excelStats });
 }
 
-main().catch((e) => {
+// Rodado direto (tarefa do Windows) sincroniza; com require() só expõe as regras
+// de leitura do Excel (usadas por scripts/conferir-dre-excel.js).
+module.exports = { EXCEL_PATHS, DATA_COLS, MONTH_MAP, GROUP_TO_CATEGORY, parseExcel };
+if (require.main === module) main().catch((e) => {
   log(`FATAL ERROR: ${e.message}`);
   gravarStatus({ ok: false, erro: e.message });
   // exitCode em vez de process.exit(1): no Windows, sair com o fetch ainda
