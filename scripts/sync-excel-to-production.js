@@ -259,14 +259,34 @@ async function main() {
 
   log(`=== Sync Complete: ${grandTotal} total records across ${years.length} years ===`);
   gravarStatus({ ok: true, target: targetUrl, totalRecords: grandTotal, years, sources: excelStats });
+
+  // Comparação diária relatório × API no DT JARVIS (Edielson, 03/12/2026),
+  // enquanto os dois correm em paralelo. Falha aqui não derruba o sync.
+  if (!isLocal && !process.argv.includes("--sem-comparacao")) {
+    try {
+      const { resumoDiario, avisarJarvis } = require("./comparar-dre-api-relatorio.js");
+      const r = await resumoDiario();
+      log(r.texto.split("\n").join(" | "));
+      await avisarJarvis(r.texto);
+      log("Comparação enviada ao DT JARVIS");
+    } catch (e) {
+      log(`Comparação relatório × API falhou: ${e.message}`);
+    }
+  }
 }
 
 // Rodado direto (tarefa do Windows) sincroniza; com require() só expõe as regras
 // de leitura do Excel (usadas por scripts/conferir-dre-excel.js).
 module.exports = { EXCEL_PATHS, DATA_COLS, MONTH_MAP, GROUP_TO_CATEGORY, parseExcel };
-if (require.main === module) main().catch((e) => {
+if (require.main === module) main().catch(async (e) => {
   log(`FATAL ERROR: ${e.message}`);
   gravarStatus({ ok: false, erro: e.message });
+  if (!process.argv.includes("--local")) {
+    try {
+      const { avisarJarvis } = require("./comparar-dre-api-relatorio.js");
+      await avisarJarvis(`⚠️ DRE Excel Sync falhou: ${e.message}\nO DRE do painel fica com a planilha anterior. Log: SPAPI/logs/dre-sync.log`);
+    } catch { /* sem gateway: fica o log e o código 1 da tarefa */ }
+  }
   // exitCode em vez de process.exit(1): no Windows, sair com o fetch ainda
   // fechando a conexão derrubava o node numa assertion do libuv (código 127).
   process.exitCode = 1;

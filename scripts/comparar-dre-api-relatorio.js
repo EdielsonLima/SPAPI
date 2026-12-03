@@ -7,6 +7,9 @@
  *   node scripts/comparar-dre-api-relatorio.js [--ano=2026] [--meses=01-11]
  *        [--escopo=sp,holding] [--tolerancia=1] [--saida=relatorio.md] [--json=bruto.json]
  *        [--url=https://...]   (padrão: produção no EasyPanel; DRE_SYNC_URL também vale)
+ *   node scripts/comparar-dre-api-relatorio.js --jarvis [--sem-enviar]
+ *        resumo diário (meses fechados + mês corrente) no DT JARVIS; o sync das
+ *        08:00 chama isto sozinho depois de enviar a planilha.
  *
  * Usa a ferramenta `dre_comparar_api_relatorio` do /api/mcp, com o MCP_API_TOKEN
  * (variável de ambiente ou linha do .env.dre-sync.local, fora do git).
@@ -48,10 +51,11 @@ function lerToken() {
   throw new Error("MCP_API_TOKEN não encontrado (variável de ambiente ou .env.dre-sync.local)");
 }
 
-async function comparar(escopo, token) {
+async function comparar(escopo, token, opcoes = {}) {
+  const args = { ano: opcoes.ano || ano, escopo, meses: opcoes.meses || meses, tolerancia, limite: opcoes.limite ?? 100000 };
   const corpo = {
     jsonrpc: "2.0", id: 1, method: "tools/call",
-    params: { name: "dre_comparar_api_relatorio", arguments: { ano, escopo, meses, tolerancia, limite: 100000 } },
+    params: { name: "dre_comparar_api_relatorio", arguments: args },
   };
   const r = await fetch(`${URL_BASE}/api/mcp`, {
     method: "POST",
@@ -172,7 +176,99 @@ async function main() {
   else if (!saidaJson) console.log(md);
 }
 
-if (require.main === module) {
-  main().catch((e) => { console.error("ERRO:", e.message || e); process.exitCode = 1; });
+// ── Resumo diário no DT JARVIS (chamado pelo sync das 08:00) ──────────────
+// Edielson, 03/12/2026: rodar alguns dias com o DRE do relatório e o da API em
+// paralelo antes de trocar a fonte padrão. A régua são os MESES FECHADOS (jan
+// até o mês anterior): o mês corrente sempre difere um pouco, porque a
+// planilha sai às 06:00 e a API pega o que a caixa lança depois.
+const DT_JARVIS = "120363412759868986@g.us";
+const ENV_GATEWAY = process.env.DT_GATEWAY_ENV || "C:/whatsintegrado/.env.local";
+const HISTORICO = path.join(__dirname, "..", "logs", "dre-comparacao-historico.json");
+
+function lerEnvGateway() {
+  const env = {};
+  for (const l of fs.readFileSync(ENV_GATEWAY, "utf8").split(/\r?\n/)) {
+    const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (m) env[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+  if (!env.GATEWAY_URL || !env.GATEWAY_TOKEN) throw new Error(`GATEWAY_URL/GATEWAY_TOKEN não estão em ${ENV_GATEWAY}`);
+  return env;
 }
-module.exports = { mesesDoArgumento };
+
+async function avisarJarvis(texto) {
+  const env = lerEnvGateway();
+  const r = await fetch(`${env.GATEWAY_URL.replace(/\/$/, "")}/api/v1/chats/${encodeURIComponent(DT_JARVIS)}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8", "x-api-token": env.GATEWAY_TOKEN },
+    body: JSON.stringify({ text: texto }),
+    signal: AbortSignal.timeout(40000),
+  });
+  if (!r.ok) throw new Error(`gateway HTTP ${r.status}`);
+}
+
+const NOME_MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const fmt = (n) => n.toLocaleString("pt-BR");
+
+/** Compara meses fechados e mês corrente nos dois escopos e monta o texto. */
+async function resumoDiario(hoje = new Date()) {
+  const token = lerToken();
+  const anoAtual = hoje.getFullYear();
+  const mesAtual = hoje.getMonth() + 1;
+  const anoFechado = mesAtual === 1 ? anoAtual - 1 : anoAtual;
+  const ultimoFechado = mesAtual === 1 ? 12 : mesAtual - 1;
+  const fechados = Array.from({ length: ultimoFechado }, (_, i) => String(i + 1).padStart(2, "0"));
+  const corrente = [String(mesAtual).padStart(2, "0")];
+
+  const linhas = [];
+  const detalhes = [];
+  let tudoOk = true;
+  for (const escopo of ["sp", "holding"]) {
+    const nome = escopo === "sp" ? "Silva Packer" : "Holding";
+    const f = await comparar(escopo, token, { ano: String(anoFechado), meses: fechados, limite: 500 });
+    const c = await comparar(escopo, token, { ano: String(anoAtual), meses: corrente, limite: 0 });
+    const ok = f.celulasNoDre.diferentes === 0;
+    if (!ok) tudoOk = false;
+    linhas.push(`• ${nome}: ${fmt(f.celulasNoDre.iguais)}/${fmt(f.celulasNoDre.total)} células ${ok ? "✅" : "⚠️"} · ${NOME_MES[mesAtual - 1]} (em aberto): ${fmt(c.celulasNoDre.iguais)}/${fmt(c.celulasNoDre.total)}`);
+    // Só contas que entram no DRE (com linha no relatório ou no mapeamento da API).
+    const doDre = new Set((f.dePara || []).filter((x) => x.linhaRelatorio || x.linhaApi).map((x) => x.conta));
+    for (const d of (f.diferentes || []).filter((x) => doDre.has(x.conta)).slice(0, 3)) {
+      detalhes.push(`  ${nome} · ${d.empresa.slice(0, 28)} · ${d.conta} ${d.nome.slice(0, 28)} · ${d.mes}: relatório ${brl(d.relatorio)} × API ${brl(d.api)}`);
+    }
+  }
+
+  // Dias seguidos com os meses fechados 100% (histórico local, em logs/).
+  let hist = [];
+  try { hist = JSON.parse(fs.readFileSync(HISTORICO, "utf8")); } catch { /* primeiro dia */ }
+  const dia = hoje.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  hist = hist.filter((h) => h.dia !== dia).concat([{ dia, ok: tudoOk }]).slice(-120);
+  fs.mkdirSync(path.dirname(HISTORICO), { recursive: true });
+  fs.writeFileSync(HISTORICO, JSON.stringify(hist, null, 1));
+  let seguidos = 0;
+  for (let i = hist.length - 1; i >= 0 && hist[i].ok; i--) seguidos++;
+
+  const periodo = `${NOME_MES[0]}–${NOME_MES[ultimoFechado - 1]}/${anoFechado}`;
+  const texto = [
+    `📊 DRE relatório × API — ${hoje.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+    `Meses fechados (${periodo}):`,
+    ...linhas,
+    ...(detalhes.length ? ["Maiores diferenças:", ...detalhes] : []),
+    tudoOk
+      ? `Dias seguidos com os meses fechados 100%: ${seguidos} (meta: 10 dias úteis para trocar a fonte do painel).`
+      : "Contagem de dias seguidos zerada. A fonte do painel continua o relatório.",
+  ].join("\n");
+  return { texto, tudoOk, seguidos };
+}
+
+if (require.main === module) {
+  if (process.argv.includes("--jarvis")) {
+    resumoDiario()
+      .then(async (r) => {
+        console.log(r.texto);
+        if (!process.argv.includes("--sem-enviar")) { await avisarJarvis(r.texto); console.log("enviado ao DT JARVIS"); }
+      })
+      .catch((e) => { console.error("ERRO:", e.message || e); process.exitCode = 1; });
+  } else {
+    main().catch((e) => { console.error("ERRO:", e.message || e); process.exitCode = 1; });
+  }
+}
+module.exports = { mesesDoArgumento, resumoDiario, avisarJarvis };

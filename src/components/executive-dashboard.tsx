@@ -726,6 +726,15 @@ export function ExecutiveDashboard() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Aba "DRE (API)" só para DRE_API_EMAILS (Edielson, 03/12/2026).
+  const [podeVerDreApi, setPodeVerDreApi] = useState(false);
+  useEffect(() => {
+    fetch("/api/dre-api/acesso")
+      .then((r) => (r.ok ? r.json() : { pode: false }))
+      .then((j) => setPodeVerDreApi(j?.pode === true))
+      .catch(() => setPodeVerDreApi(false));
+  }, []);
+
   // Fetch bank accounts when saldos tab is active
   const bankAccountsLoaded = useRef(false);
   useEffect(() => {
@@ -2977,10 +2986,26 @@ export function ExecutiveDashboard() {
               <BarChart3 className="h-3.5 w-3.5" />
               DRE
             </button>
-            {/* Botao DRE API removido em 2026-05-13: decidimos manter DRE
-                via Excel (Sienge calcula 100% correto, bulk API nao expoe
-                campos necessarios pra replicar). Endpoints /api/dre-api/*
-                e tab 'dre-api' preservados no codigo pra eventual retomada. */}
+            {/* DRE (API): de volta em 03/12/2026, só para DRE_API_EMAILS
+                (Edielson: "só para mim"), enquanto corre em paralelo com o
+                DRE do relatório. Ver src/lib/dre-api-acesso.ts. */}
+            {podeVerDreApi && (
+              <button
+                onClick={() => {
+                  setSection("cp");
+                  switchTab("dre-api");
+                }}
+                title="DRE calculado pelos movimentos do Sienge (em teste, só você vê)"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  activeTab === "dre-api"
+                    ? "bg-white dark:bg-slate-700 text-teal-700 dark:text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                DRE (API)
+              </button>
+            )}
             <button
               onClick={() => {
                 setSection("cp");

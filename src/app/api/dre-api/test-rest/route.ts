@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { barrarSemAcessoDreApi } from "@/lib/dre-api-acesso-servidor";
 import { siengeGet } from "@/lib/sienge";
 
 // Faz fetch direto e captura o body da resposta (mesmo em 400/404) pra ver
@@ -33,10 +32,9 @@ async function siengeFetchRaw(endpoint: string): Promise<{ status: number; body:
 //                          &billId=1&installmentId=50
 
 export async function GET(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // Só DRE_API_EMAILS (Edielson, 03/12/2026).
+  const barrado = await barrarSemAcessoDreApi();
+  if (barrado) return barrado;
 
   const { searchParams } = new URL(request.url);
   const endpoint = searchParams.get("endpoint") || "accounts-receivable/receivable-bills";

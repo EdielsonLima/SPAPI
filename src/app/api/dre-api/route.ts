@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { barrarSemAcessoDreApi } from "@/lib/dre-api-acesso-servidor";
 import { calcularDreApi } from "@/lib/dre-api-calculo";
 
 // DRE API — calcula DRE em runtime a partir das movimentações financeiras do
@@ -8,10 +7,9 @@ import { calcularDreApi } from "@/lib/dre-api-calculo";
 // só os filtros da URL e a soma por conta, no mesmo formato do
 // /api/dre-supplementary, pra que a DreTab consuma ambos sem mudar o resto.
 export async function GET(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // Só DRE_API_EMAILS (Edielson, 03/12/2026).
+  const barrado = await barrarSemAcessoDreApi();
+  if (barrado) return barrado;
 
   const { searchParams } = new URL(request.url);
   const year = searchParams.get("year") || String(new Date().getFullYear());

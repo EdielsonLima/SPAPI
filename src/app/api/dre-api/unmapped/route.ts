@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { barrarSemAcessoDreApi } from "@/lib/dre-api-acesso-servidor";
 import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining, getDreMappings } from "@/lib/db";
 
 // Espelho da lista em /api/dre-api/route.ts — contas internas que nao entram
@@ -59,10 +58,9 @@ function readArray<T>(payload: unknown): T[] {
 }
 
 export async function GET(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // Só DRE_API_EMAILS (Edielson, 03/12/2026).
+  const barrado = await barrarSemAcessoDreApi();
+  if (barrado) return barrado;
 
   const { searchParams } = new URL(request.url);
   const year = searchParams.get("year") || String(new Date().getFullYear());

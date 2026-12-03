@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { barrarSemAcessoDreApi } from "@/lib/dre-api-acesso-servidor";
 import { getCachedOutcomeContaining, getCachedIncomeContaining, getCachedBankMovementsContaining } from "@/lib/db";
 
 // Debug endpoint — mostra transacoes de uma financialCategoryId especifica
@@ -62,10 +61,9 @@ function isPrevisao(name: string | null | undefined): boolean {
 }
 
 export async function GET(request: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  // Só DRE_API_EMAILS (Edielson, 03/12/2026).
+  const barrado = await barrarSemAcessoDreApi();
+  if (barrado) return barrado;
 
   const { searchParams } = new URL(request.url);
   const targetId = String(searchParams.get("id") || "").trim();
