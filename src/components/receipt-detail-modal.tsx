@@ -331,11 +331,18 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
           )}
 
           {extrato.permutasEmAberto.length > 0 && (
-            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+            <div className="text-[11px] text-slate-600 dark:text-slate-400">
               {extrato.permutasEmAberto.length} {extrato.permutasEmAberto.length === 1 ? "parcela de permuta está aberta" : "parcelas de permuta estão abertas"} no Sienge,
-              no total de {formatCurrency(extrato.permutasEmAberto.reduce((s, p) => s + p.emAberto, 0))}. Como em Contas a Receber e Inadimplência,
-              não entram no valor do contrato, no em aberto nem no vencido.
-            </p>
+              no total de {formatCurrency(extrato.permutasEmAberto.reduce((s, p) => s + p.emAberto, 0))}. Como nas abas A Receber e Inadimplência
+              do Painel Executivo, não entram no valor do contrato, no em aberto nem no vencido:
+              <ul className="mt-1 max-h-32 overflow-auto tabular-nums">
+                {extrato.permutasEmAberto.map(p => (
+                  <li key={p.installmentId} className={ehParcelaClicada(p) ? "font-semibold text-slate-800 dark:text-slate-100" : ""}>
+                    {p.rotulo} · vencimento {formatDate(p.vencimento)} · {formatCurrency(p.emAberto)}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {extrato.substituidas.length > 0 && (

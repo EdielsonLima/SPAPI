@@ -2826,7 +2826,12 @@ export function ExecutiveDashboard() {
   const todosAnosMarcados = availableYears.length > 0 && availableYears.every(y => selectedYears.has(y));
   const todosAnosAtivos = selectedYears.size === 0 || todosAnosMarcados;
   const alternarTodosAnos = () => {
-    setSelectedYears(todosAnosMarcados ? new Set() : new Set(availableYears));
+    // As abas do grupo dividem a seleção, e cada uma começa no seu primeiro ano com dado.
+    // Nas que olham para trás, "Todos" marca a janela inteira: senão, marcado em Atrasadas
+    // (que começa depois), tiraria de Pagas os anos mais antigos.
+    const olhaParaTras = ["pagas", "atrasadas", "recebidas", "inadimplencia"].includes(activeTab);
+    const todos = olhaParaTras ? [...Array.from(anosPadraoDoPainel(currentYear)), ...availableYears] : availableYears;
+    setSelectedYears(todosAnosMarcados ? new Set() : new Set(todos));
     setSelectedDays(new Set());
   };
   const todosMesesMarcados = MONTH_OPTIONS.every(m => selectedMonths.has(m));
