@@ -92,4 +92,21 @@ assert.equal(comDesconto.substituidas[0].soDesconto, true);
 const trocada = extratoDoContrato([parcela(1, "2026-01-10", 5337, 0, [{ paymentDate: "2026-01-10", netAmount: 0, grossAmount: 5337, operationTypeName: "Substituição" }])], 68, HOJE);
 assert.equal(trocada.substituidas[0].soDesconto, false);
 
+// Permuta em aberto não é dinheiro a receber: fica à parte, como no A Receber e na
+// Inadimplência. Na Holding as duas abas contam a permuta, então o extrato também.
+const comPermuta = [
+  parcela(1, "2026-11-15", 1000, 1000),
+  parcela(2, "2026-11-20", 7000, 7000, [], { paymentTerm: { id: "PE", descrition: "Permuta" } }),
+  parcela(3, "2026-10-20", 400, 100, [recebido("2026-10-20", 300)], { paymentTerm: { id: "PE", descrition: "Permuta" } }),
+];
+const p1 = extratoDoContrato(comPermuta, 68, HOJE);
+assert.equal(p1.totalVencido, 1000);
+assert.equal(p1.totalEmAberto, 1000);
+assert.equal(p1.valorContrato, 1000);
+assert.equal(p1.totalPago, 300, "dinheiro recebido numa parcela de permuta continua contando");
+assert.deepEqual(p1.permutasEmAberto.map(p => p.emAberto), [100, 7000]);
+const p2 = extratoDoContrato(comPermuta, 68, HOJE, true);
+assert.equal(p2.totalVencido, 8100);
+assert.equal(p2.permutasEmAberto.length, 0);
+
 console.log("extrato-cliente: ok");

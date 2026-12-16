@@ -592,12 +592,18 @@ Power BI "CONTAS À PAGAR" (anos e meses em botões, clique na empresa filtra tu
   permuta) fica fora dos totais (`ehOperacaoSemCaixa`, `src/lib/extrato-baixas.ts`).
 - Recebimento sem movimento no banco fica fora do "já pago" e aparece à parte. Parcela
   quitada só com desconto fica fora dos totais, com aviso na tela.
+- **Permuta em aberto fica fora** do valor do contrato, do em aberto e do vencido, com aviso
+  na tela: mesma regra do A Receber e da Inadimplência (`ehCondicaoPermuta`). Na Holding,
+  onde essas abas contam a permuta, o extrato também conta.
 - "REAL" não é índice de correção: não aparece como tal no contrato.
 - **Filtro de anos só com ano que tem dado** (`availableYears`; `src/lib/anos-com-dado.ts`,
   `anosDoAPagar`, `anosDoAReceber`), pelas mesmas listas da aba e do modo: Pagas, Recebidas,
   Atrasadas, Inadimplência e Resumo, do primeiro ano com dado até o atual; A Pagar e A
   Receber, do atual até o último com parcela em aberto (teto de 5 e de 15 anos). O DRE
-  continua com os 10 anos anteriores e o atual. Os totais das abas não mudam.
+  continua com os 10 anos anteriores e o atual. Os totais de cada seleção não mudam. O
+  "Todos" segue valendo para todos os anos marcados ou nenhum: como a lista ficou mais
+  curta, marcar um a um todos os anos que aparecem no A Pagar acende o "Todos", e aí o
+  Geral a Pagar soma tudo em aberto, inclusive atrasadas de anos anteriores.
 - Trava: `npx tsx src/__tests__/<nome>.test.ts` para `extrato-credor`, `extrato-cliente`,
   `extrato-baixas`, `extrato-historico`, `anos-com-dado`, `a-pagar-regra` e `a-receber-regra`.
 - Conferido no local, com cópia dos dados de 03/12/2026: os totais das abas ficaram iguais

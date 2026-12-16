@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate } from "@/lib/dashboard-utils";
 import { contratosDoCliente, extratoDoContrato, type ParcelaDoExtrato, type ParcelaDoSienge } from "@/lib/extrato-cliente";
+import { useCompanyMode } from "@/lib/company-context";
 import { SiengeIncome } from "@/types/sienge";
 
 // Cor da tag por tipo de parcela (paymentTerm.id do Sienge).
@@ -116,6 +117,7 @@ const KV = ({ label, value }: { label: string; value: React.ReactNode }) => (
 );
 
 export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParcelaClicada = false }: Props) {
+  const { isHolding } = useCompanyMode();
   const [contrato, setContrato] = useState<number | null>(null);
   const [detalheAberto, setDetalheAberto] = useState(false);
   // Outro cliente/parcela clicado: volta ao contrato da parcela e recolhe o detalhe.
@@ -128,7 +130,7 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
   }, [clientHistory, item]);
   const contratos = useMemo(() => contratosDoCliente(historico), [historico]);
   const billAtual = contrato != null && contratos.includes(contrato) ? contrato : item?.billId ?? contratos[0] ?? 0;
-  const extrato = useMemo(() => extratoDoContrato(historico, billAtual, hoje), [historico, billAtual, hoje]);
+  const extrato = useMemo(() => extratoDoContrato(historico, billAtual, hoje, isHolding), [historico, billAtual, hoje, isHolding]);
 
   const cadastros = useMemo(() => quantosCadastros(clientHistory ?? [], CADASTRO_CLIENTE), [clientHistory]);
 
@@ -325,6 +327,14 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
             <p className="text-[11px] text-slate-600 dark:text-slate-400">
               {formatCurrency(extrato.totalSemBanco)} foram baixados no Sienge sem movimento no banco. A parcela conta como quitada, mas
               o valor fica fora do total já pago, como em Contas Recebidas.
+            </p>
+          )}
+
+          {extrato.permutasEmAberto.length > 0 && (
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              {extrato.permutasEmAberto.length} {extrato.permutasEmAberto.length === 1 ? "parcela de permuta está aberta" : "parcelas de permuta estão abertas"} no Sienge,
+              no total de {formatCurrency(extrato.permutasEmAberto.reduce((s, p) => s + p.emAberto, 0))}. Como em Contas a Receber e Inadimplência,
+              não entram no valor do contrato, no em aberto nem no vencido.
             </p>
           )}
 
