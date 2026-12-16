@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { X, ChevronDown, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
+import { X, ChevronDown, ChevronRight, ArrowUp, ArrowDown, ArrowUpDown, ReceiptText } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow, TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/dashboard-utils";
+import { titulosDoGrupo } from "@/lib/extrato-historico";
 import { SiengeOutcome, SiengeIncome } from "@/types/sienge";
 
 type Item = SiengeOutcome | SiengeIncome;
@@ -33,6 +34,8 @@ interface Props {
   // Ordena os itens dentro de um grupo (ex.: por vencimento / data de baixa).
   sortItems?: (a: Item, b: Item) => number;
   onClose: () => void;
+  // Abre o extrato do credor/cliente (16/12/2026). Recebe os itens do grupo.
+  onExtrato?: (itens: Item[]) => void;
 }
 
 type SortField = "counterpart" | "count" | "companies" | "total";
@@ -52,7 +55,7 @@ const ACCENT = {
 
 export function DetalhamentoTable({
   title, items, getCounterpart, amountFn, counterpartLabel, countLabel, totalLabel,
-  accent, detailColumns, sortItems, onClose,
+  accent, detailColumns, sortItems, onClose, onExtrato,
 }: Props) {
   const [sort, setSort] = useState<{ field: SortField; dir: "asc" | "desc" }>({ field: "total", dir: "desc" });
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -146,7 +149,21 @@ export function DetalhamentoTable({
                       <TableCell className="w-10 pl-4">
                         {isExpanded ? <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-500 dark:text-slate-400" />}
                       </TableCell>
-                      <TableCell className="font-medium text-slate-800 dark:text-slate-200">{g.key}</TableCell>
+                      <TableCell className="font-medium text-slate-800 dark:text-slate-200">
+                        <div className="flex items-center justify-between gap-3">
+                          <span>{g.key}</span>
+                          {onExtrato && titulosDoGrupo(g.items).length > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); onExtrato(g.items); }}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
+                              title={`Ver o extrato de ${g.key}`}
+                            >
+                              <ReceiptText className="h-3.5 w-3.5" /> Extrato
+                            </button>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell className="text-center">
                         <Badge variant="secondary" className={`${acc.badge} font-semibold`}>{g.count}</Badge>
                       </TableCell>

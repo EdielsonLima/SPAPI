@@ -1,5 +1,6 @@
 "use client";
 
+import { CADASTRO_CLIENTE, historicoDoGrupo } from "@/lib/extrato-historico";
 import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays, List, Search, X } from "lucide-react";
 import { formatCurrency, effectiveOpenAmount } from "@/lib/dashboard-utils";
@@ -185,15 +186,12 @@ export function CalendarioRecebimentoTab({ itemsAReceber, allIncomeItems, select
   }, [selectedDay]);
 
   // Histórico do cliente selecionado: todos os títulos (abertos + pagos) do mesmo
-  // cliente, identificado por clientId (fallback clientName). Usa a base completa
+  // cliente, com todos os cadastros do nome dele (extrato-historico.ts). Usa a base completa
   // de income quando disponível; senão cai nos itens a receber.
   const clientHistory = useMemo(() => {
     if (!selectedItem) return [];
     const base = allIncomeItems && allIncomeItems.length > 0 ? allIncomeItems : itemsAReceber;
-    const byId = selectedItem.clientId != null && selectedItem.clientId !== 0;
-    return base.filter(i =>
-      byId ? i.clientId === selectedItem.clientId : (i.clientName || "") === (selectedItem.clientName || "")
-    );
+    return historicoDoGrupo(base, [selectedItem], CADASTRO_CLIENTE);
   }, [selectedItem, allIncomeItems, itemsAReceber]);
 
   const handleDayClick = (date: string, isOutside: boolean, amount: number) => {

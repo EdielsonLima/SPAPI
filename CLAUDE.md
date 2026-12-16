@@ -567,6 +567,42 @@ Power BI "CONTAS À PAGAR" (anos e meses em botões, clique na empresa filtra tu
   Docker `spapi-sp-db` na porta 5447 e login `admin-local`); `node scripts/migrate.js`
   com `DATABASE_URL` exportada. Primeira carga puxa 10 anos do Sienge (~3 min).
 
+## Extrato do credor e do cliente, nas listas e nos calendários (Edielson, 16/12/2026)
+
+- Pedido: ter no painel da Silva Packer o extrato que mostra, de um credor ou de um
+  cliente, tudo o que foi lançado, o que já foi pago, o que falta e o que venceu.
+- **Onde abre:** botão "Extrato" em cada linha do detalhamento (A Pagar, Pagas, A Receber,
+  Recebidas), de Contas em Atraso e de Inadimplência no Painel Executivo; ícone ao lado do
+  nome nas páginas de contas (`contas-table.tsx`); clique no nome nos dois Calendários.
+  Movimento bancário avulso (`originId "BM"`) não é título e não tem botão.
+- `payment-detail-modal.tsx` = extrato do credor (todas as parcelas de todos os títulos).
+  `receipt-detail-modal.tsx` = extrato do cliente, um contrato por vez (contrato = `billId`;
+  contratos da mesma unidade aparecem com "nº <título>"). O extrato é sempre do histórico
+  inteiro, não só do que está filtrado na aba, com os cortes de base da aba (modo Holding ou
+  Silva Packer, títulos excluídos, não consistidos). No do cliente, aluguel entra e `TRAN`
+  já baixada não.
+- **Homônimos somados:** o Sienge tem credor com vários cadastros de mesmo nome. O extrato
+  junta todos (`historicoDoGrupo`, `src/lib/extrato-historico.ts`), como a linha da lista já
+  fazia, e avisa "Soma N cadastros com este nome no Sienge".
+
+### NAO ALTERAR sem pedido explicito do usuario:
+
+- **Já pago = `netAmount` das baixas**, igual a Contas Pagas e Recebidas; estorno (negativo)
+  abate. Operação sem dinheiro (substituição, cancelamento, abatimento, devolução, por bens,
+  permuta) fica fora dos totais (`ehOperacaoSemCaixa`, `src/lib/extrato-baixas.ts`).
+- Recebimento sem movimento no banco fica fora do "já pago" e aparece à parte. Parcela
+  quitada só com desconto fica fora dos totais, com aviso na tela.
+- "REAL" não é índice de correção: não aparece como tal no contrato.
+- **Filtro de anos só com ano que tem dado** (`availableYears`; `src/lib/anos-com-dado.ts`,
+  `anosDoAPagar`, `anosDoAReceber`), pelas mesmas listas da aba e do modo: Pagas, Recebidas,
+  Atrasadas, Inadimplência e Resumo, do primeiro ano com dado até o atual; A Pagar e A
+  Receber, do atual até o último com parcela em aberto (teto de 5 e de 15 anos). O DRE
+  continua com os 10 anos anteriores e o atual. Os totais das abas não mudam.
+- Trava: `npx tsx src/__tests__/<nome>.test.ts` para `extrato-credor`, `extrato-cliente`,
+  `extrato-baixas`, `extrato-historico`, `anos-com-dado`, `a-pagar-regra` e `a-receber-regra`.
+- Conferido no local, com cópia dos dados de 03/12/2026: os totais das abas ficaram iguais
+  antes e depois, nos dois modos, e os extratos bateram com as parcelas da base.
+
 ## Entra direto no Painel Executivo, com o menu recolhido (Edielson, 10/11/2026)
 
 - Pedido: "para ficar mais fácil para o Carlos Humberto, eu quero que, ao abrir o sistema,

@@ -45,12 +45,16 @@ import {
   Building2,
   FolderOpen,
   Users,
+  ReceiptText,
 } from "lucide-react";
 import { TituloDetalheSheet } from "./titulo-detalhe-sheet";
 import { SiengeOutcome, SiengeIncome, SiengeBankMovement } from "@/types/sienge";
 import { getEstornoPairs, isExcludedFinancialDocType, effectiveOpenAmount, shouldKeepIncomeExcludedDoc } from "@/lib/dashboard-utils";
+import { entraNoExtratoDoCliente, historicoDoGrupo } from "@/lib/extrato-historico";
 import { useCompanyMode } from "@/lib/company-context";
 import { toast } from "sonner";
+import { PaymentDetailModal } from "./payment-detail-modal";
+import { ReceiptDetailModal } from "./receipt-detail-modal";
 
 type ContasItem = SiengeOutcome | SiengeIncome;
 
@@ -340,6 +344,34 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [exclusionSet, setExclusionSet] = useState<Set<string>>(new Set());
+
+  // Extrato do credor/cliente (16/12/2026). A página já carrega a mesma base do
+  // Painel Executivo (10 anos para trás, 5 ou 15 para frente), então o histórico
+  // sai de `items` — sem busca à parte, e o "Atualizar" vale para o extrato também.
+  const [extrato, setExtrato] = useState<{ item: ContasItem; historico: ContasItem[] } | null>(null);
+  const abrirExtrato = (item: ContasItem) => {
+    // Mesmos cortes do Painel (consistentItems / baseExtratoCliente): empresa do modo,
+    // títulos excluídos, não consistidos e tipos de documento fora do financeiro.
+    // Movimento bancário avulso (originId "BM") não é título e fica de fora.
+    const doNome = historicoDoGrupo(items, [item], { id: getCounterpartId, nome: getCounterpartName });
+    const historico = doNome.filter(i => {
+      if (isHolding ? i.companyName !== holdingName : i.companyName === holdingName) return false;
+      if (exclusionSet.size > 0 && exclusionSet.has(`${i.companyId}:${i.billId}`)) return false;
+      if (isIncome) {
+        // Com aluguel (as Contas Recebidas e a Inadimplência contam) e sem documento de
+        // transferência já baixado, como o extrato aberto pelo Painel.
+        return !isExcludedFinancialDocType(i.documentIdentificationName, i.forecastDocument, { excludeLocacao: false })
+          && entraNoExtratoDoCliente(i as SiengeIncome, isHolding);
+      }
+      if ((i as SiengeOutcome).consistencyStatus === "N") return false;
+      // Holding: as previsões ficam, como na tabela desta página.
+      return isHoldingCompany(i.companyName) || !isExcludedFinancialDocType(i.documentIdentificationName, i.forecastDocument);
+    });
+    // O título clicado sempre faz parte do extrato, mesmo que um dos cortes o tire
+    // (não consistido, por exemplo): senão ele apareceria destacado sem estar na lista.
+    const temOClicado = historico.some(i => i.billId === item.billId && i.installmentId === item.installmentId);
+    setExtrato({ item, historico: temOClicado ? historico : [...historico, item] });
+  };
   const [filterEmpresas, setFilterEmpresas] = useState<Set<string>>(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem(`contas_${dataSource}_${mode}_default_empresas`);
@@ -1923,7 +1955,23 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
                                 <Badge variant="destructive" className="text-xs tabular-nums">{Math.abs(days)}d</Badge>
                               </TableCell>
                             )}
-                            <TableCell className={`max-w-[250px] truncate ${isExpanded ? "font-bold text-primary" : "font-medium"}`} title={getCounterpartName(item)}>{getCounterpartName(item)}</TableCell>
+                            <TableCell className={`max-w-[250px] ${isExpanded ? "font-bold text-primary" : "font-medium"}`} title={getCounterpartName(item)}>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {/* Movimento bancário avulso (sem credor/cliente de verdade) não tem extrato. */}
+                                {(item as { originId?: string }).originId !== "BM" && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); abrirExtrato(item); }}
+                                    aria-label={`Ver o extrato de ${getCounterpartName(item)}`}
+                                    title={`Ver o extrato de ${getCounterpartName(item)}`}
+                                    className={`flex-shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100`}
+                                  >
+                                    <ReceiptText className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                <span className="truncate">{getCounterpartName(item)}</span>
+                              </div>
+                            </TableCell>
                             <TableCell className="text-sm max-w-[180px] truncate" title={item.companyName}>{item.companyName}</TableCell>
                             <TableCell className="text-sm max-w-[180px] truncate" title={item.paymentsCategories?.map(c => c.costCenterName).filter(Boolean).join(", ") || "-"}>
                               {item.paymentsCategories?.[0]?.costCenterName || "-"}
@@ -2109,6 +2157,21 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
         carregandoObs={detalhe ? loadingNotes.has(detalhe.billId) : false}
         isIncome={isIncome}
       />
+      {isIncome ? (
+        <ReceiptDetailModal
+          item={extrato ? (extrato.item as SiengeIncome) : null}
+          open={extrato !== null}
+          onClose={() => setExtrato(null)}
+          clientHistory={extrato ? (extrato.historico as SiengeIncome[]) : undefined}
+        />
+      ) : (
+        <PaymentDetailModal
+          item={extrato ? (extrato.item as SiengeOutcome) : null}
+          open={extrato !== null}
+          onClose={() => setExtrato(null)}
+          creditorHistory={extrato ? (extrato.historico as SiengeOutcome[]) : undefined}
+        />
+      )}
     </div>
   );
 }

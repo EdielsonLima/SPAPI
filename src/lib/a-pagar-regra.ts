@@ -227,3 +227,21 @@ export function geralAPagar(totalAPagar: number, totalAtrasadas: number): number
 export function estimativaSaidas(totalPago: number, totalGeralAPagar: number): number {
   return totalPago + totalGeralAPagar;
 }
+
+/** Anos do filtro do Contas a Pagar: do ano atual até o último ano com parcela em aberto a vencer. Na Holding vale a regra dela: saldo em aberto a vencer. */
+export function anosDoAPagar(itens: ItemAPagar[], hoje: string, limite = 5, holding = false): string[] {
+  const anoAtual = Number(hoje.slice(0, 4));
+  let ultimo = anoAtual;
+  for (const item of itens) {
+    const entra = holding
+      ? (item.correctedBalanceAmount || 0) > 0 && !!item.dueDate && item.dueDate >= hoje
+      : entraNoAPagar(item, hoje);
+    if (!entra) continue;
+    const ano = Number((item.dueDate || "").slice(0, 4));
+    if (ano > ultimo) ultimo = ano;
+  }
+  ultimo = Math.min(ultimo, anoAtual + limite);
+  const anos: string[] = [];
+  for (let y = anoAtual; y <= ultimo; y++) anos.push(String(y));
+  return anos;
+}

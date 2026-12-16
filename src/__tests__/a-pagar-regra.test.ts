@@ -1,6 +1,7 @@
 // Trava da regra do A Pagar (igual ao Power BI). Rodar:
 //   npx tsx src/__tests__/a-pagar-regra.test.ts
 import assert from "node:assert/strict";
+import { anosDoAPagar } from "../lib/a-pagar-regra";
 import {
   entraNoAPagar, entraNasAtrasadas, basePagas,
   entraNoGeralAPagar, geralAPagar, estimativaSaidas, consistido,
@@ -142,3 +143,15 @@ assert.deepEqual(movimentosParaPagas([tarifaBC], []), [tarifaBC], "antes de cheg
 assert.equal((1082610.13 + tarifaCR.bankMovementAmount).toFixed(2), "1082612.21");
 
 console.log("a-pagar-regra: ok");
+
+// Anos do filtro do Contas a Pagar: até o último ano com parcela em aberto a vencer.
+{
+  const it = (dueDate: string, saldo: number, doc = "NF") => ({ dueDate, correctedBalanceAmount: saldo, documentIdentificationId: doc, consistencyStatus: "S" });
+  assert.deepEqual(anosDoAPagar([it("2027-02-10", 100), it("2028-06-01", 0)], "2026-12-11"), ["2026", "2027"]);
+  assert.deepEqual(anosDoAPagar([], "2026-12-11"), ["2026"]);
+  assert.equal(anosDoAPagar([it("2050-01-01", 10)], "2026-12-11").at(-1), "2031", "teto de 5 anos");
+  // Holding mostra as previsões, então elas esticam os anos só lá.
+  const previsao = [it("2028-01-10", 500, "PRV")];
+  assert.deepEqual(anosDoAPagar(previsao, "2026-12-11"), ["2026"], "previsão não estica no modo Silva Packer");
+  assert.deepEqual(anosDoAPagar(previsao, "2026-12-11", 5, true), ["2026", "2027", "2028"], "na Holding estica");
+}

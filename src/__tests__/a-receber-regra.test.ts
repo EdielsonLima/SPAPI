@@ -1,6 +1,7 @@
 // Trava da regra do Total a Receber (igual ao Power BI). Rodar:
 //   npx tsx src/__tests__/a-receber-regra.test.ts
 import assert from "node:assert/strict";
+import { anosDoAReceber } from "../lib/a-receber-regra";
 import {
   entraNoAReceber, entraNasVencidas, entraNaCarteiraAberta,
   ehReceitaDeLocacao, ehDocumentoDeLocacao, ehCondicaoPermuta, ignoraFiltroTipoDoc,
@@ -73,3 +74,16 @@ assert.equal(ehDocumentoTransferencia({ documentIdentificationId: "MB", document
 assert.equal(ehDocumentoTransferencia({}), false);
 
 console.log("a-receber-regra: ok");
+
+// Anos do filtro: até o último ano com parcela em aberto a vencer.
+{
+  const it = (dueDate: string, saldo: number) => ({ dueDate, correctedBalanceAmount: saldo });
+  assert.deepEqual(anosDoAReceber([it("2027-03-10", 100), it("2030-01-05", 50), it("2035-01-01", 0)], "2026-12-11"), ["2026", "2027", "2028", "2029", "2030"]);
+  assert.deepEqual(anosDoAReceber([], "2026-12-11"), ["2026"], "sem dado: só o ano atual");
+  assert.deepEqual(anosDoAReceber([it("2026-01-05", 900)], "2026-12-11"), ["2026"], "vencida não estica o filtro");
+  assert.equal(anosDoAReceber([it("2060-01-01", 10)], "2026-12-11").at(-1), "2041", "teto de 15 anos");
+  // Aluguel só é "a receber" no modo Holding.
+  const aluguel = [{ ...it("2029-05-10", 2000), paymentsCategories: [{ financialCategoryId: "10513" }] }];
+  assert.deepEqual(anosDoAReceber(aluguel, "2026-12-11"), ["2026"], "aluguel não estica no modo Silva Packer");
+  assert.deepEqual(anosDoAReceber(aluguel, "2026-12-11", 15, true), ["2026", "2027", "2028", "2029"], "na Holding estica");
+}

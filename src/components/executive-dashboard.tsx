@@ -1,5 +1,7 @@
 "use client";
 
+import { anosDesdeOPrimeiroDado } from "@/lib/anos-com-dado";
+import { CADASTRO_CLIENTE, CADASTRO_CREDOR, entraNoExtratoDoCliente, historicoDoGrupo, titulosDoGrupo } from "@/lib/extrato-historico";
 import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import { useTheme } from "next-themes";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -38,7 +40,7 @@ import {
   LayoutGrid,
   Landmark,
   Info,
-  Wallet,
+  Wallet, ReceiptText
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -60,8 +62,8 @@ import { SiengeOutcome, SiengeBankMovement, SiengeIncome, SiengeSalesContract } 
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { toast } from "sonner";
 import { formatCurrency, formatCompactCurrency, formatDate, MONTH_LABELS, getEstornoPairs, isExcludedFinancialDocType, effectiveOpenAmount, shouldKeepIncomeExcludedDoc } from "@/lib/dashboard-utils";
-import { entraNoAReceber, entraNasVencidas, entraNaCarteiraAberta, ignoraFiltroTipoDoc, ehDocumentoTransferencia } from "@/lib/a-receber-regra";
-import { entraNoAPagar, entraNasAtrasadas, basePagas, geralAPagar, estimativaSaidas, movimentosParaPagas } from "@/lib/a-pagar-regra";
+import { anosDoAReceber, entraNoAReceber, entraNasVencidas, entraNaCarteiraAberta, ignoraFiltroTipoDoc, ehDocumentoTransferencia } from "@/lib/a-receber-regra";
+import { entraNoAPagar, entraNasAtrasadas, basePagas, geralAPagar, estimativaSaidas, movimentosParaPagas, anosDoAPagar } from "@/lib/a-pagar-regra";
 import { generateContasPagarPDF } from "@/lib/pdf-contas-pagar";
 import { DreTab } from "@/components/dre-tab";
 import { IndicadoresTab } from "@/components/indicadores/indicadores-tab";
@@ -70,6 +72,8 @@ import { CalendarioRecebimentoTab } from "@/components/calendario-recebimento-ta
 import { ComparativoTab } from "@/components/comparativo-tab";
 import { FechamentoCaixaTab } from "@/components/fechamento-caixa-tab";
 import { DetalhamentoTable } from "@/components/detalhamento-table";
+import { PaymentDetailModal } from "@/components/payment-detail-modal";
+import { ReceiptDetailModal } from "@/components/receipt-detail-modal";
 import { useCompanyMode } from "@/lib/company-context";
 import { MultiSelectFilter, CustomTooltip } from "@/components/multi-select-filter";
 import type { ApiUnit } from "@/lib/comercial-utils";
@@ -371,6 +375,9 @@ export function ExecutiveDashboard() {
   // Card "Credores"/"Clientes" clicável → tabela de detalhamento em a-pagar/pagas/
   // a-receber/recebidas (mesma UX de Contas em Atraso / Inadimplentes).
   const [showCounterpartDetail, setShowCounterpartDetail] = useState(false);
+  // Extrato aberto pelo detalhamento (Contas a Pagar/Pagas e a Receber/Recebidas).
+  const [extratoCredor, setExtratoCredor] = useState<SiengeOutcome[] | null>(null);
+  const [extratoCliente, setExtratoCliente] = useState<SiengeIncome[] | null>(null);
   const [overdueSort, setOverdueSort] = useState<{ field: string; dir: "asc" | "desc" }>({ field: "totalOverdue", dir: "desc" });
   const [selectedDocNumbers, setSelectedDocNumbers] = useState<Set<string>>(new Set());
   // Vazio até os dados chegarem; o padrão (sem OP_TYPES_FORA_DO_PADRAO) entra
@@ -479,22 +486,6 @@ export function ExecutiveDashboard() {
   const [budgetSort, setBudgetSort] = useState<{ field: string; dir: "asc" | "desc" }>({ field: "budget", dir: "desc" });
   const [fluxoView, setFluxoView] = useState<"projetado" | "entradas-saidas">("projetado");
   const [exclusionSet, setExclusionSet] = useState<Set<string>>(new Set());
-
-
-  const availableYears = useMemo(() => {
-    const arr: string[] = [];
-    if (activeTab === "pagas" || activeTab === "atrasadas" || activeTab === "recebidas" || activeTab === "inadimplencia" || activeTab === "dre" || activeTab === "dre-api" || activeTab === "resumo") {
-      for (let y = currentYear - 10; y <= currentYear; y++) arr.push(String(y));
-    } else if (activeTab === "a-receber") {
-      // CR de imóveis: parcelamento longo (financiamento direto até ~10 anos);
-      // SILVA PACKER tem dueDate até 2034 — alinha com incomeEndDate do fetch.
-      for (let y = currentYear; y <= currentYear + 15; y++) arr.push(String(y));
-    } else {
-      // Contas a Pagar: mostra ano atual em diante
-      for (let y = currentYear; y <= currentYear + 5; y++) arr.push(String(y));
-    }
-    return arr;
-  }, [currentYear, activeTab]);
 
   const MONTH_OPTIONS = ["01","02","03","04","05","06","07","08","09","10","11","12"];
   const MONTH_NAMES: Record<string, string> = {
@@ -1487,6 +1478,12 @@ export function ExecutiveDashboard() {
       && !(isHolding && (i.documentIdentificationId || "").trim().toUpperCase() === "TRAN")
     ), [incomeRecebidas, matchesSelectedPaymentDate, isHolding]);
 
+  // Títulos que podem aparecer no extrato do cliente: a mesma base das abas (com
+  // aluguel), sem os documentos de transferência já baixados.
+  const baseExtratoCliente = useMemo(() =>
+    (isHolding ? consistentIncomeCR : incomeBaseReceber).filter(i => entraNoExtratoDoCliente(i, isHolding)),
+    [isHolding, consistentIncomeCR, incomeBaseReceber]);
+
   // Idem, só com o ano (gráfico mensal de Recebidas no modo de destaque).
   const itemsRecebidasSemMes = useMemo(() =>
     incomeRecebidas.filter(i =>
@@ -1496,6 +1493,53 @@ export function ExecutiveDashboard() {
       )
       && !(isHolding && (i.documentIdentificationId || "").trim().toUpperCase() === "TRAN")
     ), [incomeRecebidas, matchesPaymentYearOnly, isHolding]);
+
+  // Anos do filtro de cada aba. Nas abas que olham para trás, do primeiro ano com dado
+  // até o atual (anos-com-dado.ts); no A Pagar e no A Receber, do atual até o último ano
+  // com parcela em aberto. As datas saem das MESMAS listas das abas (por isso este trecho
+  // fica aqui embaixo): modo Silva Packer e modo Holding têm cada um os seus anos, e os
+  // aluguéis das outras empresas entram no A Receber da Holding. O DRE soma todas as
+  // empresas e tem base própria: continua com os 10 anos anteriores e o atual.
+  const availableYears = useMemo(() => {
+    const arr: string[] = [];
+    if (activeTab === "dre" || activeTab === "dre-api") {
+      for (let y = currentYear - 10; y <= currentYear; y++) arr.push(String(y));
+    } else if (activeTab === "pagas" || activeTab === "atrasadas" || activeTab === "recebidas" || activeTab === "inadimplencia" || activeTab === "resumo") {
+      const baixas = (lista: (SiengeOutcome | SiengeIncome)[]) =>
+        lista.flatMap(i => (i.payments || []).filter(p => p.netAmount > 0).map(p => p.paymentDate));
+      const recebidas = incomeRecebidas.filter(i =>
+        i.originalAmount > 0 && !(isHolding && (i.documentIdentificationId || "").trim().toUpperCase() === "TRAN"));
+      const datas =
+        activeTab === "pagas" ? baixas(itensBasePagas)
+        : activeTab === "recebidas" ? baixas(recebidas)
+        : activeTab === "atrasadas" ? itemsAtrasadas.map(i => i.dueDate)
+        : activeTab === "inadimplencia" ? itemsInadimplencia.map(i => i.dueDate)
+        : [...baixas(itensBasePagas), ...baixas(recebidas)];
+      arr.push(...anosDesdeOPrimeiroDado(datas, currentYear));
+    } else if (activeTab === "a-receber") {
+      // Parcelamento longo: teto de 15 anos (incomeEndDate do fetch).
+      if (incomeItems.length === 0) { for (let y = currentYear; y <= currentYear + 15; y++) arr.push(String(y)); }
+      else arr.push(...anosDoAReceber(itemsAReceber, todayStr, 15, isHolding));
+    } else if (activeTab === "a-pagar" && items.length > 0) {
+      // Teto de 5 anos, o do fetch.
+      arr.push(...anosDoAPagar(itemsAPagar, todayStr, 5, isHolding));
+    } else {
+      // Demais abas: ano atual em diante
+      for (let y = currentYear; y <= currentYear + 5; y++) arr.push(String(y));
+    }
+    return arr;
+  }, [currentYear, activeTab, incomeItems.length, items.length, itensBasePagas, incomeRecebidas, itemsAtrasadas, itemsInadimplencia, itemsAReceber, itemsAPagar, todayStr, isHolding]);
+
+  // Seleção guardada só com anos ANTERIORES ao primeiro ano com dado não acende botão
+  // nenhum e deixaria a tela vazia sem explicação: vira "todos". Só isso: ano escolhido
+  // numa sub-aba e que a outra não mostra (2025 em Pagas → A Pagar) continua guardado,
+  // como sempre foi.
+  useEffect(() => {
+    if (loading || selectedYears.size === 0 || availableYears.length === 0) return;
+    const primeiro = Number(availableYears[0]);
+    if (primeiro >= currentYear) return; // aba que olha para frente: não decide
+    if (Array.from(selectedYears).every(a => Number(a) < primeiro)) setSelectedYears(new Set());
+  }, [loading, availableYears, selectedYears, currentYear]);
 
   // Items filtered by company + doc type for KPIs and charts
   const filteredAPagar = useMemo(() => applyFilters(itemsAPagar), [itemsAPagar, applyFilters]);
@@ -2793,6 +2837,20 @@ export function ExecutiveDashboard() {
   };
   // Modal em coluna flex, sem rolagem própria: quem rola é a lista dentro do
   // card, para o cabeçalho (título + X) e os títulos da tabela ficarem fixos.
+  // Extrato pelo detalhamento: o histórico é o do credor/cliente inteiro (mesma base
+  // dos Calendários), não só as parcelas filtradas da aba.
+  // (contas simples, sem useMemo: este trecho fica depois dos retornos antecipados)
+  // A linha do detalhamento junta cadastros diferentes com o mesmo nome; o extrato
+  // abre com todos os cadastros desse nome (extrato-historico.ts).
+  const historicoDoCredor = extratoCredor ? historicoDoGrupo(consistentItems, extratoCredor, CADASTRO_CREDOR) : [];
+  const historicoDoCliente = extratoCliente ? historicoDoGrupo(baseExtratoCliente, extratoCliente, CADASTRO_CLIENTE) : [];
+  const abrirExtratoDoGrupo = (itens: (SiengeOutcome | SiengeIncome)[]) => {
+    const titulos = titulosDoGrupo(itens);
+    if (titulos.length === 0) return;
+    if ("creditorId" in titulos[0]) setExtratoCredor(titulos as SiengeOutcome[]);
+    else setExtratoCliente(titulos as SiengeIncome[]);
+  };
+
   const modalTabelaClass = "max-w-[min(1400px,94vw)] max-h-[90vh] p-0 overflow-hidden flex flex-col sm:rounded-2xl bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700";
   const exportarPdfAPagar = () => {
     const now = new Date();
@@ -3840,7 +3898,8 @@ export function ExecutiveDashboard() {
 
       {/* Detalhamentos abrem em modal central (tela única; mesmo padrão do app
           de Pedidos, onde a linha expansível "confundia"). */}
-      <Dialog open={showCounterpartDetail && isCpCrTab} onOpenChange={(aberto) => { if (!aberto) setShowCounterpartDetail(false); }}>
+      {/* Com o extrato por cima, o clique nele não fecha o detalhamento que está atrás. */}
+      <Dialog open={showCounterpartDetail && isCpCrTab} onOpenChange={(aberto) => { if (!aberto && !extratoCredor && !extratoCliente) setShowCounterpartDetail(false); }}>
         <DialogContent semFechar className={modalTabelaClass}>
           <DialogTitle className="sr-only">Detalhamento</DialogTitle>
       {/* Detalhamento por Credor/Cliente (a-pagar, pagas, a-receber, recebidas) */}
@@ -3864,6 +3923,7 @@ export function ExecutiveDashboard() {
             { label: "Empresa", render: i => i.companyName },
           ]}
           onClose={() => setShowCounterpartDetail(false)}
+          onExtrato={abrirExtratoDoGrupo}
         />
       )}
       {showCounterpartDetail && activeTab === "pagas" && (
@@ -3885,6 +3945,7 @@ export function ExecutiveDashboard() {
             { label: "Valor Pago", align: "right", render: i => formatCurrency(paidSum(i)) },
           ]}
           onClose={() => setShowCounterpartDetail(false)}
+          onExtrato={abrirExtratoDoGrupo}
         />
       )}
       {showCounterpartDetail && activeTab === "a-receber" && (
@@ -3907,6 +3968,7 @@ export function ExecutiveDashboard() {
             { label: "Empresa", render: i => i.companyName },
           ]}
           onClose={() => setShowCounterpartDetail(false)}
+          onExtrato={abrirExtratoDoGrupo}
         />
       )}
       {showCounterpartDetail && activeTab === "recebidas" && (
@@ -3928,12 +3990,15 @@ export function ExecutiveDashboard() {
             { label: "Valor Recebido", align: "right", render: i => formatCurrency(receivedSum(i as SiengeIncome)) },
           ]}
           onClose={() => setShowCounterpartDetail(false)}
+          onExtrato={abrirExtratoDoGrupo}
         />
       )}
 
         </DialogContent>
       </Dialog>
-      <Dialog open={showOverdueTable && activeTab === "atrasadas"} onOpenChange={(aberto) => { if (!aberto) setShowOverdueTable(false); }}>
+      <PaymentDetailModal item={extratoCredor?.[0] ?? null} open={extratoCredor !== null} onClose={() => setExtratoCredor(null)} creditorHistory={historicoDoCredor} semTituloClicado />
+      <ReceiptDetailModal item={extratoCliente?.[0] ?? null} open={extratoCliente !== null} onClose={() => setExtratoCliente(null)} clientHistory={historicoDoCliente} semParcelaClicada />
+      <Dialog open={showOverdueTable && activeTab === "atrasadas"} onOpenChange={(aberto) => { if (!aberto && !extratoCredor) setShowOverdueTable(false); }}>
         <DialogContent semFechar className={modalTabelaClass}>
           <DialogTitle className="sr-only">Contas em atraso</DialogTitle>
       {showOverdueTable && activeTab === "atrasadas" && (
@@ -4024,7 +4089,17 @@ export function ExecutiveDashboard() {
                             {isExpanded ? <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-500 dark:text-slate-400" />}
                           </TableCell>
                           <TableCell className="font-medium text-slate-800 dark:text-slate-100">
-                            {creditor.creditorName}
+                            <div className="flex items-center justify-between gap-3">
+                              <span>{creditor.creditorName}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); abrirExtratoDoGrupo(creditor.items); }}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                title={`Ver o extrato de ${creditor.creditorName}`}
+                              >
+                                <ReceiptText className="h-3.5 w-3.5" /> Extrato
+                              </button>
+                            </div>
                           </TableCell>
                           <TableCell className="text-center">
                             <Badge variant="secondary" className="bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300/70 font-semibold">
@@ -4116,7 +4191,7 @@ export function ExecutiveDashboard() {
       </Dialog>
 
       {/* Delinquent Table */}
-      <Dialog open={showDelinquentTable && activeTab === "inadimplencia"} onOpenChange={(aberto) => { if (!aberto) setShowDelinquentTable(false); }}>
+      <Dialog open={showDelinquentTable && activeTab === "inadimplencia"} onOpenChange={(aberto) => { if (!aberto && !extratoCliente) setShowDelinquentTable(false); }}>
         <DialogContent semFechar className={modalTabelaClass}>
           <DialogTitle className="sr-only">Inadimplência</DialogTitle>
       {showDelinquentTable && activeTab === "inadimplencia" && (() => {
@@ -4258,7 +4333,17 @@ export function ExecutiveDashboard() {
                             {isExpanded ? <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-500 dark:text-slate-400" />}
                           </TableCell>
                           <TableCell className="font-medium text-slate-800 dark:text-slate-100">
-                            {client.clientName}
+                            <div className="flex items-center justify-between gap-3">
+                              <span>{client.clientName}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); abrirExtratoDoGrupo(client.items); }}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                                title={`Ver o extrato de ${client.clientName}`}
+                              >
+                                <ReceiptText className="h-3.5 w-3.5" /> Extrato
+                              </button>
+                            </div>
                           </TableCell>
                           <TableCell className="text-center">
                             <Badge variant="secondary" className="bg-orange-50 text-orange-700 font-semibold">
@@ -5911,7 +5996,7 @@ export function ExecutiveDashboard() {
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
         <CalendarioRecebimentoTab
           itemsAReceber={itemsAReceber}
-          allIncomeItems={consistentIncomeCR}
+          allIncomeItems={baseExtratoCliente}
           selectedCompanies={selectedCompanies}
           selectedDocTypes={selectedDocTypes}
           ignoraTipoDoc={isHolding ? undefined : ignoraFiltroTipoDoc}

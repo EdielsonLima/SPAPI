@@ -1,5 +1,6 @@
 "use client";
 
+import { CADASTRO_CREDOR, historicoDoGrupo } from "@/lib/extrato-historico";
 import { useState, useMemo } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays, List, Search, X } from "lucide-react";
 import { formatCurrency, effectiveOpenAmount } from "@/lib/dashboard-utils";
@@ -68,14 +69,12 @@ export function CalendarioPagamentoTab({ itemsAPagar, allOutcomeItems, selectedC
     });
   }, [itemsAPagar, selectedCompanies, selectedDocTypes, search, ignoraTipoDoc]);
 
-  // Histórico do credor selecionado: todos os títulos (abertos + pagos).
+  // Histórico do credor selecionado: todos os títulos (abertos + pagos), de todos os
+  // cadastros com o nome dele (extrato-historico.ts).
   const creditorHistory = useMemo(() => {
     if (!selectedItem) return [];
     const base = allOutcomeItems && allOutcomeItems.length > 0 ? allOutcomeItems : itemsAPagar;
-    const byId = selectedItem.creditorId != null && selectedItem.creditorId !== 0;
-    return base.filter(i =>
-      byId ? i.creditorId === selectedItem.creditorId : (i.creditorName || "") === (selectedItem.creditorName || "")
-    );
+    return historicoDoGrupo(base, [selectedItem], CADASTRO_CREDOR);
   }, [selectedItem, allOutcomeItems, itemsAPagar]);
 
   // 2. Filtra pelo mes atual e calcula valor a pagar de cada parcela
