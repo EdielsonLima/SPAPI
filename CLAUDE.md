@@ -1831,6 +1831,23 @@ Os valores da DRE foram validados contra o Power BI e batem 100%.
 - Usuários criados via script: `node scripts/seed-user.js "Nome" "email" "senha"`
 - Seed automático no migrate.js para usuários padrão
 
+## Detalhe sempre em janela central grande, nunca na lateral (Edielson, 16/12/2026)
+
+- Pedido: "SIM TUDO MODAL CENTRAL GRANDE". Todo detalhe do financeiro (título em
+  `contas-table.tsx`, extrato do credor e do cliente) e o histórico da Tabela de Preços abrem
+  numa janela no centro da tela, do mesmo tamanho: `CLASSE_JANELA` = 96 % da tela até 1152 px
+  de largura e 92 % da altura. NÃO voltar ao painel lateral nem à linha expandida.
+  `Sheet` fica só para o menu do celular (`header.tsx`).
+- Peças em `src/components/painel-detalhe.tsx`: `JanelaDetalhe` + `CabecalhoJanela` +
+  `CorpoJanela`. Só o corpo rola; título, ações e X ficam à vista. Janela que monta o próprio
+  `DialogContent` usa `CLASSE_JANELA` e `useFocoDeVolta()` (devolve o foco à linha ou ao botão
+  que abriu; o Radix não faz isso em janela aberta por estado). Fecha no X, no Esc e clicando
+  fora; janela sobre janela fecha só a de cima.
+- As listas "Detalhamento" do Painel Executivo já eram centrais e vão até 1400 px
+  (`modalTabelaClass`), porque são tabelas largas.
+- No celular as tabelas de dentro rolam para o lado na própria caixa; no histórico de preços o
+  motivo e o autor ficam embaixo da data, para o De e o Para caberem.
+
 ## Dark Mode
 
 - next-themes com classe "dark" no HTML

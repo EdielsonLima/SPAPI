@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ChevronDown, CircleDollarSign, Wallet } from "lucide-react";
 import { CADASTRO_CREDOR, quantosCadastros } from "@/lib/extrato-historico";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { CLASSE_FAIXA, CLASSE_JANELA, useFocoDeVolta } from "@/components/painel-detalhe";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate, effectiveOpenAmount } from "@/lib/dashboard-utils";
 import { extratoDoCredor, type ParcelaAPagarDoSienge, type ParcelaDoCredor } from "@/lib/extrato-credor";
@@ -116,6 +117,7 @@ const KV = ({ label, value }: { label: string; value: React.ReactNode }) => (
 const tituloSecao = "text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mt-2 mb-1";
 
 export function PaymentDetailModal({ item, open, onClose, creditorHistory, semTituloClicado = false }: Props) {
+  const foco = useFocoDeVolta();
   const [detalheAberto, setDetalheAberto] = useState(false);
   // Filtro por empresa: clicar numa empresa mostra só os títulos dela; clicar de novo volta a todas.
   const [empresa, setEmpresa] = useState<string | null>(null);
@@ -163,14 +165,14 @@ export function PaymentDetailModal({ item, open, onClose, creditorHistory, semTi
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[96vw] max-w-6xl max-h-[92vh] overflow-y-auto p-0 gap-0">
-        <DialogHeader className="px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-700">
+      <DialogContent className={CLASSE_JANELA} {...foco}>
+        <DialogHeader className="shrink-0 px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-700">
           <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Extrato do credor</div>
           <DialogTitle className="text-xl font-semibold text-slate-800 dark:text-slate-100">
             {item.creditorName || "(sem credor)"}
           </DialogTitle>
           <DialogDescription asChild>
-            <div className="flex flex-wrap items-center gap-2 mt-2">
+            <div className={CLASSE_FAIXA}>
               {empresasDoCredor.length > 1 ? (
                 <>
                   <button type="button" aria-pressed={empresaAtiva === null} onClick={() => setEmpresa(null)} className={chip(empresaAtiva === null)}>Todas as empresas</button>
@@ -200,7 +202,7 @@ export function PaymentDetailModal({ item, open, onClose, creditorHistory, semTi
           </DialogDescription>
         </DialogHeader>
 
-        <div className="px-6 py-5 space-y-5 bg-slate-50/60 dark:bg-slate-950/30">
+        <div className="min-h-0 overflow-y-auto px-6 py-5 space-y-5 bg-slate-50/60 dark:bg-slate-950/30">
           {/* Resumo do credor */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <Cartao rotulo="Total lançado" valor={formatCurrency(extrato.totalLancado)} apoio={`${extrato.qtdTitulos} ${extrato.qtdTitulos === 1 ? "título" : "títulos"} · valor original`} />
@@ -433,7 +435,7 @@ export function PaymentDetailModal({ item, open, onClose, creditorHistory, semTi
           </section>}
         </div>
 
-        <DialogFooter className="px-6 py-3 border-t border-slate-200 dark:border-slate-700">
+        <DialogFooter className="shrink-0 px-6 py-3 border-t border-slate-200 dark:border-slate-700">
           <Button variant="outline" onClick={onClose}>Fechar</Button>
         </DialogFooter>
       </DialogContent>

@@ -43,6 +43,7 @@ import {
   Wallet, ReceiptText
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFocoDeVolta } from "@/components/painel-detalhe";
 import {
   BarChart,
   Bar,
@@ -371,6 +372,10 @@ export function ExecutiveDashboard() {
   // Filtro rapido por empresa no detalhamento de inadimplencia (null = todas).
   const [delinquentCompanyFilter, setDelinquentCompanyFilter] = useState<string | null>(null);
   const [showOverdueTable, setShowOverdueTable] = useState(false);
+  // Ao fechar o detalhamento, o foco volta ao card que o abriu.
+  const focoDetalhamento = useFocoDeVolta();
+  const focoAtraso = useFocoDeVolta();
+  const focoInadimplencia = useFocoDeVolta();
   const [expandedCreditors, setExpandedCreditors] = useState<Set<string>>(new Set());
   // Card "Credores"/"Clientes" clicável → tabela de detalhamento em a-pagar/pagas/
   // a-receber/recebidas (mesma UX de Contas em Atraso / Inadimplentes).
@@ -3905,7 +3910,7 @@ export function ExecutiveDashboard() {
           de Pedidos, onde a linha expansível "confundia"). */}
       {/* Com o extrato por cima, o clique nele não fecha o detalhamento que está atrás. */}
       <Dialog open={showCounterpartDetail && isCpCrTab} onOpenChange={(aberto) => { if (!aberto && !extratoCredor && !extratoCliente) setShowCounterpartDetail(false); }}>
-        <DialogContent semFechar className={modalTabelaClass}>
+        <DialogContent semFechar className={modalTabelaClass} {...focoDetalhamento}>
           <DialogTitle className="sr-only">Detalhamento</DialogTitle>
       {/* Detalhamento por Credor/Cliente (a-pagar, pagas, a-receber, recebidas) */}
       {showCounterpartDetail && activeTab === "a-pagar" && (
@@ -4004,7 +4009,7 @@ export function ExecutiveDashboard() {
       <PaymentDetailModal item={extratoCredor?.[0] ?? null} open={extratoCredor !== null} onClose={() => setExtratoCredor(null)} creditorHistory={historicoDoCredor} semTituloClicado />
       <ReceiptDetailModal item={extratoCliente?.[0] ?? null} open={extratoCliente !== null} onClose={() => setExtratoCliente(null)} clientHistory={historicoDoCliente} semParcelaClicada />
       <Dialog open={showOverdueTable && activeTab === "atrasadas"} onOpenChange={(aberto) => { if (!aberto && !extratoCredor) setShowOverdueTable(false); }}>
-        <DialogContent semFechar className={modalTabelaClass}>
+        <DialogContent semFechar className={modalTabelaClass} {...focoAtraso}>
           <DialogTitle className="sr-only">Contas em atraso</DialogTitle>
       {showOverdueTable && activeTab === "atrasadas" && (
         <Card className="border-0 shadow-none flex flex-col min-h-0">
@@ -4197,7 +4202,7 @@ export function ExecutiveDashboard() {
 
       {/* Delinquent Table */}
       <Dialog open={showDelinquentTable && activeTab === "inadimplencia"} onOpenChange={(aberto) => { if (!aberto && !extratoCliente) setShowDelinquentTable(false); }}>
-        <DialogContent semFechar className={modalTabelaClass}>
+        <DialogContent semFechar className={modalTabelaClass} {...focoInadimplencia}>
           <DialogTitle className="sr-only">Inadimplência</DialogTitle>
       {showDelinquentTable && activeTab === "inadimplencia" && (() => {
         // Empresas unicas com inadimplencia (pra montar os chips de filtro)

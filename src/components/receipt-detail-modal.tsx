@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ChevronDown, CircleDollarSign, Wallet } from "lucide-react";
 import { CADASTRO_CLIENTE, quantosCadastros } from "@/lib/extrato-historico";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { CLASSE_FAIXA, CLASSE_JANELA, useFocoDeVolta } from "@/components/painel-detalhe";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate } from "@/lib/dashboard-utils";
 import { contratosDoCliente, extratoDoContrato, type ParcelaDoExtrato, type ParcelaDoSienge } from "@/lib/extrato-cliente";
@@ -119,6 +120,7 @@ const KV = ({ label, value }: { label: string; value: React.ReactNode }) => (
 export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParcelaClicada = false }: Props) {
   const { isHolding } = useCompanyMode();
   const [contrato, setContrato] = useState<number | null>(null);
+  const foco = useFocoDeVolta();
   const [detalheAberto, setDetalheAberto] = useState(false);
   // Outro cliente/parcela clicado: volta ao contrato da parcela e recolhe o detalhe.
   useEffect(() => { setContrato(null); setDetalheAberto(false); }, [item?.billId, item?.installmentId]);
@@ -160,14 +162,14 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="w-[96vw] max-w-6xl max-h-[92vh] overflow-y-auto p-0 gap-0">
-        <DialogHeader className="px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-700">
+      <DialogContent className={CLASSE_JANELA} {...foco}>
+        <DialogHeader className="shrink-0 px-6 pt-5 pb-4 border-b border-slate-200 dark:border-slate-700">
           <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Extrato do cliente</div>
           <DialogTitle className="text-xl font-semibold text-slate-800 dark:text-slate-100">
             {item.clientName || "(sem cliente)"}
           </DialogTitle>
           <DialogDescription asChild>
-            <div className="flex flex-wrap items-center gap-2 mt-2">
+            <div className={CLASSE_FAIXA}>
               {empresasDoCliente.length > 1 ? empresasDoCliente.map(e => (
                 <button
                   key={e}
@@ -211,7 +213,7 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
           </DialogDescription>
         </DialogHeader>
 
-        <div className="px-6 py-5 space-y-5 bg-slate-50/60 dark:bg-slate-950/30">
+        <div className="min-h-0 overflow-y-auto px-6 py-5 space-y-5 bg-slate-50/60 dark:bg-slate-950/30">
           {/* Resumo do contrato */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <Cartao rotulo="Valor do contrato" valor={formatCurrency(extrato.valorContrato)} apoio={`${extrato.qtdParcelas} ${extrato.qtdParcelas === 1 ? "parcela" : "parcelas"} · valor original`} />
@@ -438,7 +440,7 @@ export function ReceiptDetailModal({ item, open, onClose, clientHistory, semParc
           </section>}
         </div>
 
-        <DialogFooter className="px-6 py-3 border-t border-slate-200 dark:border-slate-700">
+        <DialogFooter className="shrink-0 px-6 py-3 border-t border-slate-200 dark:border-slate-700">
           <Button variant="outline" onClick={onClose}>Fechar</Button>
         </DialogFooter>
       </DialogContent>

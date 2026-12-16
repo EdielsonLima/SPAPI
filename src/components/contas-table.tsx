@@ -47,7 +47,7 @@ import {
   Users,
   ReceiptText,
 } from "lucide-react";
-import { TituloDetalheSheet } from "./titulo-detalhe-sheet";
+import { TituloDetalheModal } from "./titulo-detalhe-modal";
 import { SiengeOutcome, SiengeIncome, SiengeBankMovement } from "@/types/sienge";
 import { getEstornoPairs, isExcludedFinancialDocType, effectiveOpenAmount, shouldKeepIncomeExcludedDoc } from "@/lib/dashboard-utils";
 import { entraNoExtratoDoCliente, historicoDoGrupo } from "@/lib/extrato-historico";
@@ -447,7 +447,7 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
   const [sortField, setSortField] = useState<SortField>(isPagas ? "paymentDate" : "dueDate");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [page, setPage] = useState(0);
-  // Detalhe do titulo agora abre em painel lateral. A linha expandida abria
+  // Detalhe do titulo abre em janela central. A linha expandida abria
   // uma segunda tabela dentro da primeira e confundia com os titulos vizinhos.
   const [detalhe, setDetalhe] = useState<ContasItem | null>(null);
   const perPage = 25;
@@ -1926,15 +1926,22 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
                       const days = daysDiff(item.dueDate);
                       const billParcelas = parcelasByBill.get(item.billId) || [];
                       const totalParcelas = billParcelas.length;
-                      // linha destacada = a que esta aberta no painel lateral
+                      // linha destacada = a que esta aberta na janela de detalhe
                       const isExpanded =
                         detalhe?.billId === item.billId &&
                         detalhe?.installmentId === item.installmentId;
                       return (
                         <React.Fragment key={`${item.billId}-${item.installmentId}-${idx}`}>
                           <TableRow
-                            className={`cursor-pointer transition-colors ${isExpanded ? "bg-primary/10 border-l-4 border-primary hover:bg-primary/10" : (!isIncome && companiesControlaOrcamento.has(item.companyName) && (getBuildingsCosts(item).length === 0 || getBuildingsCosts(item).every(bc => !bc.costEstimationSheetName))) ? "bg-red-50 hover:bg-red-100 border-l-4 border-red-300" : "hover:bg-slate-50 border-l-4 border-transparent"}`}
+                            className={`cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${isExpanded ? "bg-primary/10 border-l-4 border-primary hover:bg-primary/10" : (!isIncome && companiesControlaOrcamento.has(item.companyName) && (getBuildingsCosts(item).length === 0 || getBuildingsCosts(item).every(bc => !bc.costEstimationSheetName))) ? "bg-red-50 hover:bg-red-100 border-l-4 border-red-300" : "hover:bg-slate-50 border-l-4 border-transparent"}`}
                             onClick={() => abrirDetalhe(item)}
+                            // Focável para abrir pelo teclado e para o foco voltar aqui ao fechar a janela.
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                              e.preventDefault();
+                              abrirDetalhe(item);
+                            }}
                           >
                             <TableCell className="w-[40px] px-2">
                               <ChevronDown className={`h-4 w-4 -rotate-90 transition-colors ${isExpanded ? "text-primary" : "text-slate-300"}`} />
@@ -2148,7 +2155,7 @@ export function ContasTable({ mode, title, subtitle, dataSource = "outcome" }: C
         </CardContent>
       </Card>
 
-      <TituloDetalheSheet
+      <TituloDetalheModal
         aberto={detalhe !== null}
         onFechar={() => setDetalhe(null)}
         item={detalhe}

@@ -18,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHeader, TableRow, TableHead } from "@/components/ui/table";
 import { SortableHead, useTableSort } from "@/components/ui/sortable-head";
-import { PainelLateral, CabecalhoPainel } from "@/components/painel-detalhe";
+import { JanelaDetalhe, CabecalhoJanela, CorpoJanela } from "@/components/painel-detalhe";
 import { InputReais } from "@/components/input-reais";
 import { useComercial } from "@/components/comercial-provider";
 import { formatCurrency, formatCompactCurrency } from "@/lib/dashboard-utils";
@@ -679,39 +679,53 @@ export function TabelaPrecosView() {
       </Dialog>
 
       {/* Histórico da unidade */}
-      <PainelLateral aberto={Boolean(historicoUnidade)} onFechar={() => setHistoricoUnidade(null)}>
+      <JanelaDetalhe aberto={Boolean(historicoUnidade)} onFechar={() => setHistoricoUnidade(null)}>
         {historicoUnidade && (
           <>
-            <CabecalhoPainel
+            <CabecalhoJanela
               rotulo="Histórico de preços"
               titulo={`Unidade ${historicoUnidade.unidade}`}
               subtitulo={`${historicoUnidade.enterprise} · preço atual ${historicoUnidade.preco !== null ? formatCurrency(historicoUnidade.preco) : "não definido"}`}
               onFechar={() => setHistoricoUnidade(null)}
             />
-            <div className="px-6 py-4">
+            <CorpoJanela>
               {historico.filter(h => h.unitId === historicoUnidade.unitId).length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhuma alteração registrada para esta unidade.</p>
               ) : (
                 <table className="w-full text-sm">
-                  <thead className="text-[10px] uppercase tracking-wider text-slate-400">
-                    <tr><th className="py-1.5 text-left">Quando</th><th className="py-1.5 text-left">O quê</th><th className="py-1.5 text-right">De</th><th className="py-1.5 text-right">Para</th></tr>
+                  <thead className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="py-1.5 pr-3 text-left sm:w-[16%]">Quando</th>
+                      {/* No celular, o quê e quem ficam embaixo da data, para o De e o Para caberem. */}
+                      <th className="hidden w-[24%] py-1.5 pr-3 text-left sm:table-cell">Quem</th>
+                      <th className="hidden py-1.5 pr-3 text-left sm:table-cell">O quê</th>
+                      <th className="py-1.5 pr-3 text-right sm:w-[16%]">De</th>
+                      <th className="py-1.5 text-right sm:w-[16%]">Para</th>
+                    </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {historico.filter(h => h.unitId === historicoUnidade.unitId).map((h, i) => (
                       <tr key={i}>
-                        <td className="py-2 pr-3 align-top text-xs tabular-nums text-muted-foreground">{dataHora(h.criadoEm)}<div>{quem(h.criadoPor)}</div></td>
-                        <td className="py-2 pr-3 align-top">{h.descricao}</td>
-                        <td className="py-2 text-right align-top tabular-nums text-muted-foreground">{h.valorAnterior !== null ? formatCurrency(h.valorAnterior) : "—"}</td>
-                        <td className="py-2 text-right align-top tabular-nums font-semibold">{h.valorNovo !== null ? formatCurrency(h.valorNovo) : "removido"}</td>
+                        <td className="py-2 pr-3 align-top text-xs tabular-nums text-muted-foreground">
+                          {dataHora(h.criadoEm)}
+                          <div className="sm:hidden">
+                            <p className="text-slate-800 dark:text-slate-100">{h.descricao}</p>
+                            <p className="[overflow-wrap:anywhere]">{quem(h.criadoPor)}</p>
+                          </div>
+                        </td>
+                        <td className="hidden break-words py-2 pr-3 align-top text-xs text-muted-foreground sm:table-cell">{quem(h.criadoPor)}</td>
+                        <td className="hidden py-2 pr-3 align-top sm:table-cell">{h.descricao}</td>
+                        <td className="whitespace-nowrap py-2 pr-3 text-right align-top text-xs tabular-nums text-muted-foreground sm:text-sm">{h.valorAnterior !== null ? formatCurrency(h.valorAnterior) : "—"}</td>
+                        <td className="whitespace-nowrap py-2 text-right align-top text-xs tabular-nums font-semibold sm:text-sm">{h.valorNovo !== null ? formatCurrency(h.valorNovo) : "removido"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-            </div>
+            </CorpoJanela>
           </>
         )}
-      </PainelLateral>
+      </JanelaDetalhe>
     </div>
   );
 }

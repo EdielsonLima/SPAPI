@@ -1,25 +1,26 @@
 "use client";
 
 /**
- * Vocabulário do painel lateral de detalhe.
+ * Vocabulário da janela de detalhe.
  *
- * O padrão do sistema é: linha de tabela NÃO expande. Clicar abre um painel
- * lateral, com a lista continuando visível ao lado — o que importa quando se
- * confere vários registros em sequência. A linha expandida abria uma segunda
- * tabela dentro da primeira, com cabeçalho próprio, e era fácil confundir o
- * conteúdo aberto com as linhas vizinhas.
+ * O padrão do sistema é: linha de tabela NÃO expande e detalhe NÃO abre na
+ * lateral. Clicar abre uma janela grande no centro da tela, do mesmo tamanho
+ * do extrato do credor e do cliente (`payment-detail-modal.tsx`). A linha
+ * expandida abria uma segunda tabela dentro da primeira e era fácil confundir
+ * o conteúdo aberto com as linhas vizinhas; o painel lateral apertava as
+ * tabelas (pedido do Edielson, 16/12/2026).
  *
- * Estas peças ficam aqui para que todo painel novo saia igual: mesma largura,
- * mesmo cabeçalho fixo, mesma tipografia de rótulo, mesmas tabelas internas
- * ordenáveis em todas as colunas.
+ * Estas peças ficam aqui para que toda janela nova saia igual: mesma largura,
+ * mesmo cabeçalho sempre visível, mesma tipografia de rótulo, mesmas tabelas
+ * internas ordenáveis em todas as colunas.
  *
- * Consumidores: `titulo-detalhe-sheet.tsx` (detalhe de um título),
- * `detalhamento-sheet.tsx` (parcelas de um credor/cliente).
+ * Consumidores: `titulo-detalhe-modal.tsx` (detalhe de um título) e
+ * `tabela-precos-view.tsx` (histórico de preços de uma unidade).
  */
 
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, X } from "lucide-react";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useTableSort, type SortProps } from "@/components/ui/sortable-head";
 import { cn } from "@/lib/utils";
@@ -39,8 +40,38 @@ export interface ColunaDetalhe {
   sortValue?: (item: ItemDetalhe) => string | number | null | undefined;
 }
 
-/** Casca do painel: lado direito, largura e rolagem padronizadas. */
-export function PainelLateral({
+/** Tamanho único das janelas de detalhe. Só o corpo rola; cabeçalho e rodapé ficam à vista. */
+export const CLASSE_JANELA = "flex w-[96vw] max-w-6xl max-h-[92vh] flex-col gap-0 overflow-hidden p-0";
+
+/**
+ * Faixa de etiquetas e botões do cabeçalho (empresas, contratos). Com muitos, ela
+ * rola sozinha: o cabeçalho é fixo e, sem o teto, tomaria o lugar do extrato no celular.
+ */
+export const CLASSE_FAIXA = "-mx-1 mt-1 flex max-h-[20vh] flex-wrap items-center gap-2 overflow-y-auto p-1";
+
+/**
+ * Devolve o foco a quem abriu a janela (a linha ou o botão). O Radix só faz isso
+ * sozinho quando a janela tem um DialogTrigger, e as daqui abrem por estado.
+ * Uso: `<DialogContent {...useFocoDeVolta()}>`.
+ */
+export function useFocoDeVolta() {
+  const origem = useRef<HTMLElement | null>(null);
+  return {
+    onOpenAutoFocus: () => {
+      origem.current = document.activeElement as HTMLElement | null;
+    },
+    onCloseAutoFocus: (e: Event) => {
+      e.preventDefault();
+      origem.current?.focus({ preventScroll: true });
+    },
+  };
+}
+
+/**
+ * Casca da janela: central, grande, com a rolagem só no corpo (`CorpoJanela`),
+ * para o cabeçalho não sair da vista. Fecha no X, no Esc e clicando fora.
+ */
+export function JanelaDetalhe({
   aberto,
   onFechar,
   children,
@@ -49,23 +80,35 @@ export function PainelLateral({
   onFechar: () => void;
   children: React.ReactNode;
 }) {
+  const foco = useFocoDeVolta();
+  // Quem usa a janela zera o registro ao fechar. Sem guardar o último conteúdo,
+  // ela murcharia vazia durante a animação de saída.
+  const conteudo = useRef<React.ReactNode>(null);
+  if (aberto) conteudo.current = children;
+
   return (
-    <Sheet open={aberto} onOpenChange={(v) => !v && onFechar()}>
-      <SheetContent
-        side="right"
-        className="w-full sm:max-w-[min(46rem,92vw)] overflow-y-auto p-0 gap-0"
+    <Dialog open={aberto} onOpenChange={(v) => !v && onFechar()}>
+      <DialogContent
+        semFechar
+        className={CLASSE_JANELA}
+        {...foco}
       >
-        {children}
-      </SheetContent>
-    </Sheet>
+        {conteudo.current}
+      </DialogContent>
+    </Dialog>
   );
 }
 
+/** Corpo da janela: a única parte que rola. */
+export function CorpoJanela({ children }: { children: React.ReactNode }) {
+  return <div className="min-h-0 overflow-y-auto px-4 py-5 sm:px-6">{children}</div>;
+}
+
 /**
- * Cabeçalho fixo do painel: diz de qual linha o conteúdo veio e não sai da
- * vista enquanto se rola o corpo.
+ * Cabeçalho da janela: diz de qual linha o conteúdo veio e não sai da vista
+ * enquanto se rola o corpo.
  */
-export function CabecalhoPainel({
+export function CabecalhoJanela({
   rotulo,
   titulo,
   subtitulo,
@@ -77,30 +120,30 @@ export function CabecalhoPainel({
   titulo: string;
   subtitulo?: React.ReactNode;
   badges?: React.ReactNode;
-  /** Botoes de acao do painel (ex.: gerar o extrato em PDF). */
+  /** Botoes de acao da janela (ex.: gerar o extrato em PDF). */
   acoes?: React.ReactNode;
   onFechar: () => void;
 }) {
   return (
-    <div className="sticky top-0 z-10 bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-6 py-4">
+    <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 px-4 py-4 sm:px-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <Rotulo>{rotulo}</Rotulo>
-          {/* SheetTitle/SheetDescription no lugar de <h2>/<p> soltos: o Radix
+          {/* DialogTitle/DialogDescription no lugar de <h2>/<p> soltos: o Radix
               exige um titulo no dialogo para o leitor de tela anunciar de onde
-              o painel veio (sem isso ele reclama no console). */}
-          <SheetTitle className="mt-0.5 text-lg font-bold text-slate-900 dark:text-slate-50 font-marca leading-tight">
+              a janela veio (sem isso ele reclama no console). */}
+          <DialogTitle className="mt-0.5 text-lg font-bold text-slate-900 dark:text-slate-50 font-marca leading-tight">
             {titulo}
-          </SheetTitle>
+          </DialogTitle>
           {subtitulo && (
-            <SheetDescription className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            <DialogDescription className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {subtitulo}
-            </SheetDescription>
+            </DialogDescription>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2 -mt-1">
           {acoes}
-          <Button variant="ghost" size="sm" onClick={onFechar}>
+          <Button variant="ghost" size="sm" className="-mr-3" onClick={onFechar} aria-label="Fechar" title="Fechar">
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -112,7 +155,7 @@ export function CabecalhoPainel({
 
 export function Rotulo({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[10px] uppercase tracking-widest text-slate-400 font-semibold">{children}</p>
+    <p className="text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 font-semibold">{children}</p>
   );
 }
 
@@ -137,7 +180,7 @@ export function Secao({
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-1.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 font-marca">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-marca">
           {titulo}
         </h3>
         {extra}
@@ -148,10 +191,10 @@ export function Secao({
 }
 
 export const CABECALHO_TABELA =
-  "text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800";
+  "text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800";
 
 /**
- * Cabeçalho ordenável das tabelas internas do painel.
+ * Cabeçalho ordenável das tabelas internas da janela.
  *
  * Não usa o SortableHead de ui/, porque aquele renderiza um <TableHead> com o
  * estilo das tabelas grandes. Aqui as tabelas são <th> simples e menores. A
@@ -212,9 +255,8 @@ const alinhamentoDe = (a?: string): "left" | "center" | "right" =>
   a === "right" ? "right" : a === "center" ? "center" : "left";
 
 /**
- * Tabela interna do painel. Os dois paineis (detalhe do titulo e detalhe do
- * credor/cliente) passam por aqui, entao a mesma lista de colunas rende o mesmo
- * grid nos dois — era divergir aqui que fazia um lugar ter Status e o outro nao.
+ * Tabela interna da janela: a mesma lista de colunas rende o mesmo grid em toda
+ * janela que passar por aqui.
  */
 export function TabelaDetalhe({
   itens,
@@ -227,7 +269,7 @@ export function TabelaDetalhe({
   colunas: ColunaDetalhe[];
   /** Ordem inicial, antes de o usuario clicar em alguma coluna. */
   ordemPadrao?: (a: ItemDetalhe, b: ItemDetalhe) => number;
-  /** Linha em destaque (a parcela de onde o painel foi aberto). */
+  /** Linha em destaque (a parcela de onde a janela foi aberta). */
   destacar?: (item: ItemDetalhe) => boolean;
   rodape?: React.ReactNode;
 }) {
