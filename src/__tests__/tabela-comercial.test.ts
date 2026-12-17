@@ -1,7 +1,7 @@
 // Trava da tabela comercial manual (disponíveis + preços por cima do Sienge).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { normalizarTabelaComercial, validarTabelaComercial, aplicarTabelaComercial, precoDaTabelaComercial, sobrescritaPelaTabela, nomeUnidade, tabelaComercialPara } from "../lib/tabela-comercial";
+import { normalizarTabelaComercial, validarTabelaComercial, aplicarTabelaComercial, precoDaTabelaComercial, sobrescritaPelaTabela, nomeUnidade, tabelaComercialPara, previaAplicacaoTabela } from "../lib/tabela-comercial";
 import { chaveDoEmpreendimento } from "../lib/condicoes-pagamento";
 
 const seed = JSON.parse(readFileSync(new URL("../../scripts/dados/tabela-comercial-palacio-2026-10.json", import.meta.url), "utf-8"));
@@ -72,6 +72,25 @@ assert.deepEqual(n, { referencia: "x", disponiveis: ["1"], precos: { "2": 10 } }
   assert.equal(precoDaTabelaComercial("1801", t2), 0);      // sem preço: entra pela estimativa até cadastrarem
   // Valor a preço de tabela das 10 com preço: R$ 45.400.000,00.
   assert.equal(t2.disponiveis.reduce((s, u) => s + (t2.precos[u] || 0), 0), 45_400_000);
+}
+
+// Prévia do "Aplicar preços à tabela de preços" (confirmação antes de gravar).
+{
+  const tab = normalizarTabelaComercial({ precos: { "102": 4950000, "201": 4350000, "301": 3000000 } });
+  const p = previaAplicacaoTabela([
+    { unitId: 1, enterpriseId: 51, unidade: "102", preco: 3000000 },
+    { unitId: 2, enterpriseId: 51, unidade: "AP 201", preco: null },
+    { unitId: 3, enterpriseId: 51, unidade: "301", preco: 3000000 }, // igual: fica fora
+    { unitId: 4, enterpriseId: 51, unidade: "1801", preco: 3000000 }, // sem preço na tabela: fica fora
+  ], tab);
+  assert.deepEqual(p.itens.map(i => i.unitId), [1, 2]);
+  assert.equal(p.itens[0].diferenca, 1950000);
+  assert.equal(p.itens[1].precoAtual, null);
+  assert.equal(p.itens[1].diferenca, 4350000);
+  assert.equal(p.totalAtual, 3000000);
+  assert.equal(p.totalNovo, 9300000);
+  assert.equal(p.diferencaTotal, 6300000);
+  assert.equal(previaAplicacaoTabela([], tab).itens.length, 0);
 }
 
 console.log("tabela-comercial: ok");

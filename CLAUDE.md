@@ -249,7 +249,12 @@ Total R$ 2.328.855,21 · Silva Packer R$ 1.444.930,96 · Holding R$ 473.940,83 �
   (Quadro, Espelho, 3D, contagens) e o preço do painel cai no da tabela
   comercial quando a unidade não tem preço. Edição na tela Tabela de preços
   (card âmbar + coluna "Tabela comercial", só editores), com "Aplicar preços
-  à tabela de preços" (grava com histórico). Seed único do Palácio em
+  à tabela de preços" (grava com histórico; desde 17/12/2026 só depois de uma janela
+  de confirmação com unidade, preço atual, preço novo e diferença total, montada por
+  `previaAplicacaoTabela`; "Cancelar" vem com o foco, Esc e clique fora fecham sem gravar,
+  e "Confirmar e gravar" fica desabilitado enquanto grava. Pedido do Edielson depois de um
+  clique de teste gravar 13 preços do Palácio em 16/12. NÃO voltar a gravar com um clique só).
+  Seed único do Palácio em
   `scripts/dados/tabela-comercial-palacio-2026-10.json` pelo `migrate.js`
   (12 à venda: 102, 201, 301, 401, 402, 501, 502, 601, 602, 1202, 3102, 3202; **desde
   10/11/2026 são 11**, ver "Planilha de disponibilidade do comercial × painel").

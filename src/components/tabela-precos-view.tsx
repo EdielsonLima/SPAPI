@@ -9,7 +9,7 @@
 // e preenchimento por R$/m² passam por uma prévia antes de gravar. Toda
 // gravação deixa histórico (quem, quando, de quanto para quanto).
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,7 @@ import {
   aplicarReajuste, descreverReajuste, lerDecimalBR, lerValorBR, precoPorM2, semVenda, validarReajuste,
   type Reajuste,
 } from "@/lib/tabela-precos";
-import { normalizarTabelaComercial, aplicarTabelaComercial, tabelaComercialPara, nomeUnidade, TABELA_COMERCIAL_VAZIA, type TabelaComercial } from "@/lib/tabela-comercial";
+import { normalizarTabelaComercial, aplicarTabelaComercial, tabelaComercialPara, nomeUnidade, previaAplicacaoTabela, TABELA_COMERCIAL_VAZIA, type TabelaComercial } from "@/lib/tabela-comercial";
 import { situacaoDaUnidade } from "@/lib/situacao-unidade";
 
 // Situação do Quadro a partir do estoque do Sienge (sem permuta: a tela não tem o contrato).
@@ -134,22 +134,31 @@ export function TabelaPrecosView() {
     } finally { setSalvandoTc(false); }
   };
   // Leva os preços da tabela comercial para a tabela de preços do painel (com histórico).
+  // Nunca grava com um clique só: o botão abre uma prévia (unidade, preço atual,
+  // preço novo, diferença) e a gravação só acontece em "Confirmar e gravar".
+  const [confirmarTc, setConfirmarTc] = useState<ReturnType<typeof previaAplicacaoTabela> | null>(null);
+  const gravandoTc = useRef(false); // impede duplo envio enquanto grava
+  const abrirAplicarPrecosTc = () => {
+    const previa = previaAplicacaoTabela(linhasEmpreendimento, tcEfetiva);
+    if (previa.itens.length === 0) { toast.message("A tabela de preços já tem os valores da tabela comercial."); return; }
+    setConfirmarTc(previa);
+  };
   const aplicarPrecosTc = async () => {
-    const itens = linhasEmpreendimento
-      .filter(l => tcEfetiva.precos[nomeUnidade(l.unidade)] > 0 && tcEfetiva.precos[nomeUnidade(l.unidade)] !== l.preco)
-      .map(l => ({ unitId: l.unitId, enterpriseId: l.enterpriseId, unidade: l.unidade, valor: tcEfetiva.precos[nomeUnidade(l.unidade)] }));
-    if (itens.length === 0) { toast.message("A tabela de preços já tem os valores da tabela comercial."); return; }
+    if (!confirmarTc || gravandoTc.current) return;
+    gravandoTc.current = true;
     setSalvandoTc(true);
     try {
+      const itens = confirmarTc.itens.map(i => ({ unitId: i.unitId, enterpriseId: i.enterpriseId, unidade: i.unidade, valor: i.precoNovo }));
       const r = await fetch("/api/tabela-precos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tipo: "manual", descricao: `Tabela comercial: ${tcEfetiva.referencia || "manual"}`, itens }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "Falha ao aplicar.");
       toast.success(`${d.alteradas} preço(s) levados da tabela comercial para a tabela de preços.`);
+      setConfirmarTc(null);
       await recarregarPrecos();
       setHistoricoVersao(v => v + 1);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao aplicar.");
-    } finally { setSalvandoTc(false); }
+    } finally { gravandoTc.current = false; setSalvandoTc(false); }
   };
 
   const linhas = useMemo(() => linhasEmpreendimento.filter(l => {
@@ -424,7 +433,7 @@ export function TabelaPrecosView() {
           </div>
           {podeEditarPrecos && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" disabled={salvandoTc || Object.keys(tcEfetiva.precos).length === 0} onClick={aplicarPrecosTc} title="Grava na tabela de preços do painel os valores da tabela comercial (fica no histórico)">
+              <Button size="sm" variant="outline" disabled={salvandoTc || Object.keys(tcEfetiva.precos).length === 0} onClick={abrirAplicarPrecosTc} title="Mostra o que muda e pede confirmação antes de gravar na tabela de preços do painel (fica no histórico)">
                 Aplicar preços à tabela de preços
               </Button>
               <Button size="sm" disabled={!tcAlterada || salvandoTc} onClick={salvarTc}>
@@ -580,6 +589,54 @@ export function TabelaPrecosView() {
       </Card>
 
       {/* Diálogo de reajuste / preenchimento */}
+      {/* Confirmação do "Aplicar preços à tabela de preços": nada grava sem o segundo clique. */}
+      <Dialog open={confirmarTc !== null} onOpenChange={aberto => { if (!aberto && !salvandoTc) setConfirmarTc(null); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Gravar {confirmarTc?.itens.length ?? 0} preço(s) na tabela de preços?</DialogTitle>
+            <DialogDescription>
+              Os valores da tabela comercial substituem os preços atuais destas unidades. Fica no histórico. Nada vai ao Sienge.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800">
+            <div className="max-h-72 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white text-muted-foreground dark:bg-slate-950">
+                  <tr>
+                    <th className="px-3 py-1.5 text-left font-medium">Unidade</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Preço atual</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Preço novo</th>
+                    <th className="px-3 py-1.5 text-right font-medium">Diferença</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {confirmarTc?.itens.map(i => (
+                    <tr key={i.unitId}>
+                      <td className="px-3 py-1.5 font-medium tabular-nums">{i.unidade}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{i.precoAtual !== null ? formatCurrency(i.precoAtual) : "sem preço"}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums font-semibold">{formatCurrency(i.precoNovo)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{i.diferenca > 0 ? "+" : ""}{formatCurrency(i.diferenca)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {confirmarTc && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-xs font-semibold tabular-nums dark:border-slate-800">
+                <span>Diferença total</span>
+                <span>{formatCurrency(confirmarTc.totalAtual)} → {formatCurrency(confirmarTc.totalNovo)} ({confirmarTc.diferencaTotal > 0 ? "+" : ""}{formatCurrency(confirmarTc.diferencaTotal)})</span>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" autoFocus disabled={salvandoTc} onClick={() => setConfirmarTc(null)}>Cancelar</Button>
+            <Button disabled={salvandoTc} onClick={aplicarPrecosTc}>
+              {salvandoTc ? "Gravando..." : "Confirmar e gravar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={dialogo} onOpenChange={setDialogo}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>

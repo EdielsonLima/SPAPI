@@ -77,3 +77,26 @@ export const precoDaTabelaComercial = (unidade: string, t: TabelaComercial | nul
 // A situação mudou por causa da tabela? (para marcar na tela)
 export const sobrescritaPelaTabela = (situacaoSienge: string, unidade: string, t: TabelaComercial | null | undefined) =>
   !!t && aplicarTabelaComercial(situacaoSienge, unidade, t) !== situacaoSienge;
+
+// Prévia de "Aplicar preços à tabela de preços": o que muda antes de gravar.
+// Entra só a unidade cujo preço da tabela comercial é positivo e diferente do
+// preço atual do painel. A gravação só acontece depois da confirmação na tela.
+export interface ItemAplicacaoTabela {
+  unitId: number; enterpriseId: number; unidade: string;
+  precoAtual: number | null; precoNovo: number; diferenca: number;
+}
+export function previaAplicacaoTabela(
+  linhas: { unitId: number; enterpriseId: number; unidade: string; preco: number | null }[],
+  t: TabelaComercial,
+): { itens: ItemAplicacaoTabela[]; totalAtual: number; totalNovo: number; diferencaTotal: number } {
+  const itens: ItemAplicacaoTabela[] = [];
+  for (const l of linhas) {
+    const novo = t.precos[nomeUnidade(l.unidade)];
+    if (!(novo > 0) || novo === l.preco) continue;
+    itens.push({ unitId: l.unitId, enterpriseId: l.enterpriseId, unidade: l.unidade, precoAtual: l.preco, precoNovo: novo, diferenca: novo - (l.preco ?? 0) });
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const totalAtual = r2(itens.reduce((s, i) => s + (i.precoAtual ?? 0), 0));
+  const totalNovo = r2(itens.reduce((s, i) => s + i.precoNovo, 0));
+  return { itens, totalAtual, totalNovo, diferencaTotal: r2(totalNovo - totalAtual) };
+}
